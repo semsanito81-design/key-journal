@@ -8,6 +8,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <style>
 :root{
   --bg:#f1f5f9;--card:#fff;--line:#e2e8f0;--text:#0f172a;--muted:#64748b;
@@ -446,6 +447,11 @@ const API = {
   addStatus:(s)=>API.req('POST','/api/asset-statuses',s),
   updStatus:(code,s)=>API.req('PATCH','/api/asset-statuses/'+code,s),
   delStatus:(code)=>API.req('DELETE','/api/asset-statuses/'+code),
+
+  help:()=>API.req('GET','/api/help'),
+  addHelp:(a)=>API.req('POST','/api/help',a),
+  updHelp:(id,a)=>API.req('PATCH','/api/help/'+id,a),
+  delHelp:(id)=>API.req('DELETE','/api/help/'+id),
 };
 
 /* ============================================================
@@ -568,13 +574,13 @@ async function route(){
   const h = location.hash.replace('#','') || 'journal';
   const allowed = {
     dashboard:()=>true, journal:()=>true, assets:()=>true, employees:()=>true, calendar:()=>true, help:()=>true, profile:()=>true,
-    types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin')
+    types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin'),'admin-help':()=>can('admin')
   };
   if(!allowed[h] || !allowed[h]()){ location.hash='journal'; return; }
   currentView = h;
   $$('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===h));
   const titles = {dashboard:'Дашборд',journal:'Журнал',assets:'Оборудование',employees:'Сотрудники',types:'Типы сертификатов',
-                  users:'Пользователи',audit:'Аудит-лог', help:'Помощь', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования'};
+                  users:'Пользователи',audit:'Аудит-лог', help:'Помощь', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования', 'admin-help':'Управление статьями Help'};
   $('#viewTitle').textContent = titles[h]||'';
   await renderTopbarActions();
   try{
@@ -587,6 +593,7 @@ async function route(){
     if(h==='users')     await renderUsers();
     if(h==='audit')     await renderAudit();
     if(h==='help')      await renderHelp();
+    if(h==='admin-help') await renderAdminHelp();
     if(h==='profile')   await renderProfile();
     if(h==='admin')     await renderAdmin();           // <-- НОВОЕ
     if(h==='admin-statuses') await renderAdminStatuses(); // <-- НОВОЕ
@@ -594,6 +601,107 @@ async function route(){
   }catch(ex){
     if(ex.message!=='Не авторизован') toast(ex.message,'error');
   }
+}
+
+async function renderAdminHelp(){
+  let articles = [];
+  try { articles = await API.help(); } catch(ex){ toast(ex.message,'error'); return; }
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <button class="btn" onclick="location.hash='#help'">← К помощи</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="hAdd">➕ Новая статья</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Порядок</th><th>Иконка</th><th>Заголовок</th><th>Slug</th><th>Обновлено</th><th></th>
+        </tr></thead>
+        <tbody>
+          ${articles.map(a => `
+            <tr>
+              <td class="num">${a.sort_order}</td>
+              <td>${esc(a.icon)}</td>
+              <td><b>${esc(a.title)}</b></td>
+              <td><code>${esc(a.slug)}</code></td>
+              <td>${a.updated_at ? new Date(a.updated_at).toLocaleString('ru-RU') : '—'}</td>
+              <td>
+                <button class="btn sm" data-act="edit" data-id="${a.id}">✏️</button>
+                <button class="btn sm danger" data-act="del" data-id="${a.id}">🗑</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  $('#hAdd').onclick = () => openHelpEditor(null);
+
+  $('#content').onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const a = articles.find(x => x.id === id);
+    if (!a) return;
+    if (btn.dataset.act === 'edit') openHelpEditor(a);
+    if (btn.dataset.act === 'del') {
+      if (!confirm(`Удалить статью «${a.title}»?`)) return;
+      try { await API.delHelp(id); await renderAdminHelp(); toast('Удалено','ok'); }
+      catch(ex){ toast(ex.message,'error'); }
+    }
+  };
+}
+
+let editHelpId = null;
+function openHelpEditor(article){
+  editHelpId = article ? article.id : null;
+  $('#modalTitle').textContent = article ? 'Редактировать статью' : 'Новая статья';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Slug (латиница, уникальный)
+        <input id="h_slug" value="${esc(article?.slug||'')}" ${article?'disabled':''} placeholder="например, backup">
+      </label>
+      <label>Иконка (эмодзи)
+        <input id="h_icon" value="${esc(article?.icon||'📄')}" maxlength="4">
+      </label>
+      <label class="full">Заголовок
+        <input id="h_title" value="${esc(article?.title||'')}" placeholder="например, Бэкап БД">
+      </label>
+      <label>Порядок
+        <input id="h_sort" type="number" value="${article?.sort_order ?? 100}">
+      </label>
+      <label class="full">Содержимое (HTML)
+        <textarea id="h_body" rows="15" style="font-family:Consolas,monospace;font-size:12px">${esc(article?.body_html||'')}</textarea>
+      </label>
+      <p class="full" style="color:var(--muted);font-size:11px;margin:0">
+        Можно использовать HTML: &lt;p&gt;, &lt;b&gt;, &lt;ul&gt;, &lt;pre&gt;, &lt;div style="..."&gt;.
+        Для блоков с кодом — &lt;pre&gt;. Для предупреждений — &lt;div style="background:#fee2e2;..."&gt;.
+      </p>
+    </div>
+  `;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="h_cancel">Отмена</button>
+    <button class="btn primary" id="h_save">Сохранить</button>
+  `;
+  $('#h_cancel').onclick = closeModal;
+  $('#h_save').onclick = async () => {
+    const rec = {
+      slug: $('#h_slug').value.trim(),
+      icon: $('#h_icon').value.trim() || '📄',
+      title: $('#h_title').value.trim(),
+      body_html: $('#h_body').value,
+      sort_order: +$('#h_sort').value,
+    };
+    if (!rec.title) { toast('Укажите заголовок','error'); return; }
+    if (!editHelpId && !rec.slug) { toast('Укажите slug','error'); return; }
+    try {
+      if (editHelpId) await API.updHelp(editHelpId, rec);
+      else await API.addHelp(rec);
+      closeModal(); await renderAdminHelp(); toast('Сохранено','ok');
+    } catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
 }
 
 async function renderTopbarActions(){
@@ -2348,6 +2456,11 @@ async function renderAdmin(){
         <div style="font-size:18px;font-weight:600;margin-top:4px">🏷 Типы сертификатов</div>
         <div class="sub">2FA, ЦОД, Оператор, Админ…</div>
       </div>
+      <div class="card" style="cursor:pointer" onclick="location.hash='#admin-help'">
+        <div class="label">Справочники</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">📖 Статьи Help</div>
+        <div class="sub">Редактирование инструкций</div>
+      </div>
       <div class="card" style="cursor:pointer" onclick="location.hash='#users'">
         <div class="label">Доступ</div>
         <div style="font-size:18px;font-weight:600;margin-top:4px">👥 Пользователи</div>
@@ -2905,216 +3018,49 @@ async function renderAudit(){
 }
 
 async function renderHelp(){
-  const accordion = (id, icon, title, bodyHtml) => `
-    <details id="${id}" style="background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;padding:0;overflow:hidden">
+  let articles = [];
+  try { articles = await API.help(); } catch(ex){ toast(ex.message,'error'); return; }
+
+  if (!articles.length) {
+    $('#content').innerHTML = `
+      <div class="empty" style="padding:40px;text-align:center">
+        <p>Статей пока нет.</p>
+        ${can('admin') ? `<button class="btn primary" onclick="location.hash='#admin-help'">➕ Добавить статью</button>` : ''}
+      </div>`;
+    return;
+  }
+
+  const accordion = (a) => `
+    <details style="background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden">
       <summary style="padding:14px 18px;cursor:pointer;font-weight:600;font-size:14px;user-select:none;list-style:none;display:flex;align-items:center;gap:8px">
-        <span>${icon}</span> <span>${title}</span>
+        <span>${esc(a.icon)}</span> <span>${esc(a.title)}</span>
       </summary>
       <div style="padding:0 18px 18px;font-size:13px;line-height:1.6;color:var(--text)">
-        ${bodyHtml}
+        ${a.body_html}
       </div>
     </details>
   `;
 
-  const code = (s) => `<code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:'Consolas',monospace;font-size:12px">${esc(s)}</code>`;
-  const pre = (s) => `<pre style="background:#0f172a;color:#e2e8f0;padding:12px 14px;border-radius:8px;overflow-x:auto;font-family:'Consolas',monospace;font-size:12px;line-height:1.5;margin:8px 0">${esc(s)}</pre>`;
-  const note = (s) => `<div style="background:#fef3c7;border-left:3px solid #d97706;padding:8px 12px;border-radius:4px;margin:8px 0;font-size:12px">${s}</div>`;
-  const warn = (s) => `<div style="background:#fee2e2;border-left:3px solid #dc2626;padding:8px 12px;border-radius:4px;margin:8px 0;font-size:12px">${s}</div>`;
-
   $('#content').innerHTML = `
     <div style="max-width:900px">
-      <h2 style="margin:0 0 6px">📖 Помощь и инструкции</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h2 style="margin:0">📖 Помощь и инструкции</h2>
+        ${can('admin') ? `<button class="btn" onclick="location.hash='#admin-help'">✏️ Управление статьями</button>` : ''}
+      </div>
       <p style="color:var(--muted);margin:0 0 20px;font-size:13px">
-        Здесь собраны пошаговые инструкции по работе с системой. Если что-то не получается — ищите в разделе «🆘 Решение проблем».
+        Пошаговые инструкции по работе с системой.
       </p>
-
-      ${accordion('help-start', '🚀', 'Быстрый старт (первый запуск)', `
-        <p><b>1. Установка зависимостей:</b></p>
-        ${pre('npm install')}
-
-        <p><b>2. Настройка .env</b> (скопируйте .env.example и заполните):</p>
-        ${pre('Copy-Item .env.example .env')}
-        <p>Обязательно укажите <b>DATABASE_URL</b> (порт 5433 для OSPanel), <b>JWT_SECRET</b> (длинная случайная строка), <b>PORT</b>.</p>
-
-        <p><b>3. Применение миграций:</b></p>
-        ${pre('npm run migrate:up')}
-        <p>Создаст все таблицы и администратора <b>admin / admin123</b>.</p>
-
-        <p><b>4. Запуск сервера:</b></p>
-        ${pre('npm run dev')}
-        <p>Откройте ${code('http://127.0.0.1:3000')} или домен из OSPanel.</p>
-
-        ${warn('После первого входа <b>обязательно смените пароль admin</b> в разделе «Профиль».')}
-      `)}
-
-      ${accordion('help-git', '🔄', 'Git: коммиты и синхронизация дом ↔ работа', `
-        <p><b>Ежедневный цикл работы дома:</b></p>
-        ${pre(`# 1. Проверить, что нет незакоммиченных изменений
-git status
-
-# 2. Добавить все изменения и закоммитить
-git add .
-git commit -m "feat(модуль): краткое описание что сделано"
-
-# 3. Отправить на GitHub
-git push`)}
-        ${note('Правило: <b>каждый логический этап — отдельный коммит</b>. Не копите изменения за неделю в один коммит — потом невозможно понять, что сломалось.')}
-
-        <p><b>Переезд дом → работа:</b></p>
-        ${pre(`# Дома:
-git push
-
-# На работе:
-git pull
-npm install          # если менялся package.json
-npm run migrate:up   # если добавлялись миграции
-npm run dev          # перезапустить сервер`)}
-        ${warn('Перед <code>git pull</code> на работе — <b>сделайте бэкап БД</b> (см. раздел «Бэкап»). Если миграция сломает схему, откатитесь.')}
-
-        <p><b>Переезд работа → дом (забрать свежие данные для теста):</b></p>
-        ${pre(`# На работе:
-pg_dump -U kcj_app -h 127.0.0.1 -p 5433 key_journal > backup.sql
-
-# Дома:
-psql -U kcj_app -h 127.0.0.1 -p 5433 -d key_journal -f backup.sql
-npm run migrate:up`)}
-      `)}
-
-      ${accordion('help-backup', '💾', 'Бэкап БД: ручной, автоматический, восстановление', `
-        <p><b>Ручной бэкап (в любой момент):</b></p>
-        ${pre(`pg_dump -U kcj_app -h 127.0.0.1 -p 5433 key_journal -Fc -f backup_$(Get-Date -Format 'yyyy-MM-dd').dump`)}
-        <p>Флаг ${code('-Fc')} — сжатый формат, удобнее обычного .sql.</p>
-
-        <p><b>Автоматический бэкап:</b></p>
-        <p>Настроен через <b>Планировщик задач Windows</b> + ${code('backup.bat')}. Запускается ежедневно в 02:00.</p>
-        <ul style="padding-left:20px">
-          <li>Дампы лежат в ${code('backups/')}</li>
-          <li>Лог: ${code('backups/backup.log')}</li>
-          <li>Ротация: удаляются дампы старше 30 дней</li>
-        </ul>
-        <p>Проверить статус: посмотрите последнюю строку в ${code('backups/backup.log')}.</p>
-
-        <p><b>Восстановление из бэкапа:</b></p>
-        ${pre(`# 1. Создать тестовую БД (под postgres)
-psql -U postgres -h 127.0.0.1 -p 5433 -d template1 -c "CREATE DATABASE key_journal_restore OWNER kcj_app;"
-
-# 2. Восстановить
-pg_restore -U kcj_app -h 127.0.0.1 -p 5433 -d key_journal_restore --no-owner --no-privileges backup.dump
-
-# 3. Проверить
-psql -U kcj_app -h 127.0.0.1 -p 5433 -d key_journal_restore -c "SELECT count(*) FROM assets;"
-
-# 4. Если всё ок — переименовать или использовать`)}
-        ${warn('Перед дропом тестовой БД закройте её в DBeaver, иначе будет ошибка «database is being accessed by other users».')}
-      `)}
-
-      ${accordion('help-users', '👥', 'Добавление пользователей и ролей', `
-        <p><b>Роли в системе:</b></p>
-        <ul style="padding-left:20px">
-          <li><b>admin</b> — полный доступ (администрирование, пользователи, все справочники)</li>
-          <li><b>operator</b> — работа с оборудованием, носителями, отпусками (без админки)</li>
-          <li><b>auditor</b> — только чтение + аудит-лог</li>
-        </ul>
-
-        <p><b>Добавить пользователя:</b></p>
-        <ol style="padding-left:20px">
-          <li>Войдите как <b>admin</b></li>
-          <li>Меню → <b>⚙ Администрирование → Пользователи</b></li>
-          <li>Кнопка <b>➕ Пользователь</b></li>
-          <li>Заполните: логин (латиница), ФИО, роль, пароль (≥6 символов)</li>
-          <li>Сохранить</li>
-        </ol>
-        ${warn('Логин изменить нельзя после создания. Пароль можно сбросить (кнопка 🔑).')}
-      `)}
-
-      ${accordion('help-assets', '🖥', 'Работа с оборудованием', `
-        <p><b>Добавить актив:</b> Меню → <b>Оборудование</b> → <b>➕ Добавить</b>. Заполните тип, модель, серийник (уникальный!), инв.№, АРМ, сотрудника, место.</p>
-
-        <p><b>Статусы:</b> управляются в <b>⚙ Администрирование → Статусы оборудования</b>. По умолчанию: В работе, В ремонте, На складе, Списано, В мастерской.</p>
-
-        <p><b>Поиск:</b> ищет по модели, инв.№, серийнику, АРМ, месту и <b>ФИО сотрудника</b>.</p>
-
-        <p><b>QR-наклейки:</b> выделите чекбоксами нужные активы → кнопка <b>🖨 Наклейки</b> → печать. QR содержит <code>INV:...|SN:...|TYPE:...</code>.</p>
-
-        <p><b>Группировка по АРМ:</b> галочка «Свернуть по АРМ» — сворачивает список в дерево по рабочим местам.</p>
-
-        <p><b>История перемещений:</b> в модалке редактирования актива — внизу, все изменения с датами.</p>
-      `)}
-
-      ${accordion('help-carriers', '🔑', 'Носители и сертификаты', `
-        <p><b>Журнал носителей:</b> Меню → <b>Журнал</b>. Здесь все токены/смарт-карты (JaCarta, eToken) и сертификаты на них.</p>
-
-        <p><b>Добавить носитель:</b> <b>➕ Носитель</b>. Укажите сотрудника (автокомплит), дату выдачи, тип, серийник, подпись (рисуется мышкой/пальцем).</p>
-
-        <p><b>Добавить сертификат:</b> в строке носителя — <b>➕</b>. Выберите тип (2FA, ЦОД, Оператор, Админ) — дата окончания рассчитается автоматически по сроку типа.</p>
-
-        <p><b>Сроки:</b> за 60 дней до окончания — жёлтая подсветка, после — красная. Видно на «Дашборде».</p>
-
-        <p><b>Печать акта:</b> кнопка <b>🖨</b> в строке — откроется А4-landscape акт приёма-передачи с подписью сотрудника.</p>
-      `)}
-
-      ${accordion('help-calendar', '📅', 'Календарь и отпуска', `
-        <p><b>Производственный календарь:</b> Меню → <b>Календарь</b>. 12 месяцев с подсветкой праздников, выходных, сокращённых дней.</p>
-
-        <p><b>Отпуска:</b> <b>➕ Отпуск</b> → сотрудник, дата начала, количество дней (дата окончания рассчитается). Полосы отпусков видны на календаре цветом.</p>
-
-        <p><b>Пересечения отпусков:</b> если два сотрудника в отпуске в одни даты — полосы разводятся по «дорожкам», подписи не накладываются.</p>
-
-        <p><b>Генерация нового года:</b> кнопка <b>➕</b> рядом с селектом года → введите год (например, 2029) → <b>🔄 Сгенерировать</b>. Создастся базовая сетка (пн–пт рабочие). Праздники поправьте вручную: клик по дню → модалка.</p>
-
-        <p><b>Нормы рабочего времени:</b> кнопка <b>📊 Нормы</b> — сводная таблица по месяцам, кварталам и году (40/36/24 часа).</p>
-
-        <p><b>Экспорт в Excel:</b> <b>📊 Отпуска</b> (список) и <b>📊 График</b> (сетка «сотрудники × месяцы», как в Excel).</p>
-      `)}
-
-      ${accordion('help-admin', '⚙', 'Администрирование (справочники)', `
-        <p>Доступно только роли <b>admin</b>. Меню → <b>⚙ Администрирование</b>.</p>
-
-        <p><b>Статусы оборудования:</b> добавление, редактирование, удаление. Цвет статуса применяется к бейджам в списке активов. Нельзя удалить статус, если он используется в активах.</p>
-
-        <p><b>Типы сертификатов:</b> код (1,2,3,4), имя (2FA, ЦОД…), название, срок действия в годах. От срока зависит автоматический расчёт даты окончания сертификата.</p>
-
-        <p><b>Пользователи:</b> добавление, смена роли, сброс пароля, блокировка.</p>
-
-        <p><b>Аудит-лог:</b> все действия пользователей с датами и деталями (JSON).</p>
-      `)}
-
-      ${accordion('help-errors', '🆘', 'Решение проблем', `
-        <p><b>❌ <code>permission denied for table ...</code></b></p>
-        <p>Пользователь БД не имеет прав на новую таблицу (после миграции). Решение — под пользователем-владельцем выполнить:</p>
-        ${pre(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO kcj_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO kcj_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO kcj_app;`)}
-
-        <p><b>❌ <code>database "..." is being accessed by other users</code></b></p>
-        <p>DBeaver держит соединение. Либо закройте базу в DBeaver, либо:</p>
-        ${pre(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'имя_бд';`)}
-
-        <p><b>❌ <code>Cannot read properties of undefined (reading '0')</code></b></p>
-        <p>Скорее всего, бэкенд вернул пустой ответ. Проверьте консоль браузера (F12) — там будет точная строка. Часто это <code>rows[0]</code>, когда <code>rows = undefined</code> (не сработал <code>try/catch</code> вокруг <code>await q(...)</code>).</p>
-
-        <p><b>❌ <code>statuses is not defined</code></b></p>
-        <p>В функции используется <code>statuses</code> без объявления. Проверьте, что в этой функции есть <code>const statuses = await API.statuses()</code> или <code>globalStatuses</code>.</p>
-
-        <p><b>❌ <code>duplicate key value violates unique constraint "assets_serial_number_unique"</code></b></p>
-        <p>Пытаетесь сохранить актив с серийником, который уже есть у другого. Уникальность серийников — обязательна. Проверьте поле «Серийный номер».</p>
-
-        <p><b>❌ Страница пустая, в консоли <code>Unexpected token</code> или <code>Identifier ... already declared</code></b></p>
-        <p>Синтаксическая ошибка в <code>index.html</code> — весь скрипт не выполняется. Найдите двойное объявление переменной (например, <code>let statuses</code> дважды) через Ctrl+Shift+F.</p>
-
-        <p><b>❌ Сервер не запускается, ошибка подключения к БД</b></p>
-        <p>Проверьте <code>.env</code>: <code>DATABASE_URL</code> должен указывать на <code>127.0.0.1:5433</code> (порт OSPanel, не 5432). Пользователь — <code>kcj_app</code>.</p>
-      `)}
-
+      ${articles.map(accordion).join('')}
       <p style="color:var(--muted);font-size:12px;margin-top:24px;text-align:center">
-        Если не нашли ответ — обратитесь к разработчику. Последнее обновление: ${new Date().toLocaleDateString('ru-RU')}
+        Статей: ${articles.length}
       </p>
     </div>
   `;
 
-  // Открыть первый раздел по умолчанию
-  const first = document.getElementById('help-start');
-  if (first) first.open = true;
+  if (articles[0]) {
+    const first = document.querySelector('#content details');
+    if (first) first.open = true;
+  }
 }
 
 async function renderProfile(){

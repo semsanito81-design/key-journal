@@ -18,6 +18,7 @@ import adminRoutes from './routes/admin.js';
 import calendarRoutes from './routes/calendar.js';
 import vacationRoutes from './routes/vacations.js';
 import assetStatusRoutes from './routes/asset-statuses.js';
+import helpRoutes from './routes/help.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -41,6 +42,7 @@ app.register(adminRoutes, { prefix: '/api/admin' });
 app.register(calendarRoutes, { prefix: '/api/calendar' });
 app.register(vacationRoutes, { prefix: '/api/vacations' });
 app.register(assetStatusRoutes, { prefix: '/api/asset-statuses' });
+app.register(helpRoutes, { prefix: '/api/help' });
 
 app.setErrorHandler((err,req,reply)=>{
   app.log.error(err);

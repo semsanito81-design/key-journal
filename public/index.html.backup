@@ -1,0 +1,3178 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Журнал ключевых носителей</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔑</text></svg>">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<style>
+:root{
+  --bg:#f1f5f9;--card:#fff;--line:#e2e8f0;--text:#0f172a;--muted:#64748b;
+  --accent:#2563eb;--accent-2:#1d4ed8;--danger:#dc2626;--ok:#16a34a;
+  --warn:#d97706;--sidebar:#0f172a;--sidebar-text:#cbd5e1;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.45 system-ui,Segoe UI,Roboto,Arial,sans-serif;
+     background:var(--bg);color:var(--text)}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit}
+.hidden{display:none!important}
+
+/* LOGIN */
+#loginScreen{min-height:100vh;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,#1e3a8a,#0f172a)}
+.login-card{background:#fff;padding:32px;border-radius:16px;width:360px;
+  box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.login-card h1{margin:0 0 4px;font-size:20px}
+.login-card p{margin:0 0 20px;color:var(--muted);font-size:13px}
+.login-card label{display:block;margin-bottom:12px;font-size:12px;color:var(--muted)}
+.login-card input{width:100%;padding:10px 12px;border:1px solid var(--line);
+  border-radius:8px;margin-top:4px}
+.login-err{color:var(--danger);font-size:13px;min-height:18px;margin-bottom:8px}
+
+/* LAYOUT */
+html, body { height: 100%; overflow: hidden; } /* 1. Запрещаем скролл всей страницы */
+
+#app{display:grid;grid-template-columns:230px 1fr;height:100vh} /* 2. Меняем min-height на height */
+
+.sidebar{background:var(--sidebar);color:var(--sidebar-text);padding:16px 0;
+  display:flex;flex-direction:column; height:100vh;} /* 3. Фиксируем высоту меню */
+
+.brand{padding:0 20px 16px;font-weight:700;color:#fff;font-size:15px;
+  border-bottom:1px solid #1e293b;margin-bottom:10px}
+  
+.nav{display:flex;flex-direction:column;gap:2px;padding:0 10px; flex:1; overflow-y:auto;} /* 4. Меню занимает свободное место и скроллится само, если надо */
+
+.nav a{padding:9px 12px;border-radius:8px;color:var(--sidebar-text);
+  text-decoration:none;font-size:13px;display:flex;gap:8px;align-items:center}
+.nav a:hover{background:#1e293b;color:#fff}
+.nav a.active{background:var(--accent);color:#fff}
+.nav-sep{margin:10px 0;border-top:1px solid #1e293b}
+
+.user-box{margin-top:auto;padding:12px 20px;border-top:1px solid #1e293b;
+  font-size:12px; background:var(--sidebar);} /* Добавил фон, чтобы не было прозрачности */
+
+.user-box b{color:#fff;display:block;margin-bottom:2px}
+.user-box .role{color:#94a3b8;text-transform:uppercase;font-size:10px;
+  letter-spacing:.5px}
+.user-box button{margin-top:8px;width:100%;background:#1e293b;color:#fff;
+  border:0;padding:7px;border-radius:6px;font-size:12px}
+.user-box button:hover{background:#334155}
+
+.main{display:flex;flex-direction:column;min-width:0; height:100vh; background:var(--bg);} /* 5. Главная область тоже на весь экран и со светлым фоном */
+
+.topbar{background:var(--card);border-bottom:1px solid var(--line);
+  padding:12px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap; flex-shrink:0;}
+  
+.topbar h2{margin:0;font-size:16px;flex:1 1 auto}
+
+.content{padding:16px 20px;overflow-y:auto;flex:1; background:var(--bg);} /* Включаем прокрутку ТОЛЬКО здесь */
+
+/* BUTTONS */
+.btn{border:1px solid var(--line);background:#fff;color:var(--text);
+  padding:7px 12px;border-radius:8px;font-size:13px;display:inline-flex;
+  gap:6px;align-items:center;transition:.15s;white-space:nowrap}
+.btn:hover{background:#eef2ff;border-color:#c7d2fe}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.primary:hover{background:var(--accent-2)}
+.btn.danger{color:var(--danger);border-color:#fecaca}
+.btn.danger:hover{background:#fef2f2}
+.btn.sm{padding:4px 8px;font-size:12px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+
+/* TABLE */
+.table-wrap{background:var(--card);border-radius:12px;overflow:auto;
+  border:1px solid var(--line)}
+table{width:auto;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space: nowrap;}
+td:nth-child(5) {white-space: normal;min-width: 200px;}
+th{background:#f8fafc;font-weight:600;font-size:12px;color:var(--muted);
+  position:sticky;top:0;cursor:pointer;user-select:none;z-index:2}
+th:hover{background:#eef2ff}
+th.sorted::after{content:" ▲";font-size:10px}
+th.sorted.desc::after{content:" ▼"}
+tr:hover td{background:#fafbff}
+td.num{font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;
+  font-size:11px;font-weight:600}
+.badge.active{background:#dcfce7;color:#166534}
+.badge.returned{background:#e0e7ff;color:#3730a3}
+.badge.expired{background:#fee2e2;color:#991b1b}
+.badge.reserved{background:#fef3c7;color:#92400e}
+.badge.revoked{background:#fce7f3;color:#9d174d}
+.exp-red{color:var(--danger);font-weight:600}
+.exp-warn{color:var(--warn);font-weight:600}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+/* Новые стили для гибкой таблицы и бейджей */
+table { width: auto; min-width: 100%; border-collapse: collapse; }
+th, td { padding: 8px 12px; vertical-align: middle; white-space: nowrap; }
+td.wrap-text { white-space: normal; min-width: 250px; } /* Чтобы сертификаты переносились на новую строку, если не влезают */
+
+/* TOOLBAR */
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center}
+.toolbar input,.toolbar select{padding:7px 10px;border:1px solid var(--line);
+  border-radius:8px;font-size:13px;min-width:140px}
+.toolbar .spacer{flex:1}
+.toolbar .chk{display:flex;align-items:center;gap:6px;font-size:13px;
+  padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;
+  cursor:pointer;user-select:none}
+.toolbar .chk input{width:auto;min-width:0}
+
+/* CARDS */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+  gap:12px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+  padding:14px 16px}
+.card .label{font-size:12px;color:var(--muted)}
+.card .value{font-size:26px;font-weight:700;margin-top:4px}
+.card .sub{font-size:11px;color:var(--muted);margin-top:4px}
+.card.warn .value{color:var(--warn)}
+.card.danger .value{color:var(--danger)}
+.card.ok .value{color:var(--ok)}
+
+/* MODAL */
+.backdrop{position:fixed;inset:0;background:rgba(15,23,42,.55);
+  display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.backdrop.open{display:flex}
+.modal{background:#fff;border-radius:14px;width:min(820px,100%);
+  max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);
+  display:flex;flex-direction:column}
+.modal h2{margin:0;padding:16px 20px;border-bottom:1px solid var(--line);
+  font-size:16px}
+.form{padding:16px 20px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:12px;
+  color:var(--muted)}
+.form label.full{grid-column:1/-1}
+.form label.check{flex-direction:row;align-items:center;gap:8px;
+  font-size:13px;color:var(--text)}
+.form input,.form select,.form textarea{padding:8px 10px;border:1px solid var(--line);
+  border-radius:8px;background:#fff}
+.form input:focus,.form select:focus,.form textarea:focus{outline:2px solid #bfdbfe;
+  border-color:var(--accent)}
+.modal footer{padding:14px 20px;border-top:1px solid var(--line);
+  display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:0;
+  background:#fff}
+
+/* TOAST */
+.toast{position:fixed;bottom:20px;right:20px;background:#111827;color:#fff;
+  padding:10px 16px;border-radius:10px;opacity:0;transform:translateY(10px);
+  transition:.25s;z-index:100;font-size:13px;max-width:340px}
+.toast.show{opacity:1;transform:none}
+.toast.error{background:var(--danger)}
+.toast.ok{background:var(--ok)}
+
+/* LOG */
+.log-item{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;
+  display:grid;grid-template-columns:170px 140px 1fr;gap:10px}
+.log-item .time{color:var(--muted);font-size:12px}
+.log-item .who{font-weight:600}
+.log-item details{margin-top:4px;grid-column:1/-1;font-size:12px;color:var(--muted)}
+.log-item pre{background:#f8fafc;padding:6px;border-radius:6px;
+  overflow:auto;font-size:11px;margin:4px 0 0}
+
+/* Выпадающий список поиска */
+.autocomplete-wrap { position: relative; }
+.autocomplete-list {
+  position: absolute; top: 100%; left: 0; right: 0;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px;
+  max-height: 200px; overflow-y: auto; z-index: 100;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1); display: none; margin-top: 4px;
+}
+.autocomplete-list div {
+  padding: 8px 12px; cursor: pointer; font-size: 13px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.autocomplete-list div:hover { background: #eef2ff; }
+.autocomplete-list small { color: var(--muted); margin-left: 5px; }
+
+th {
+  background: #f8fafc;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--muted);
+  position: sticky;
+  top: 0;
+  z-index: 10; /* Важно: чтобы шапка была поверх строк */
+  cursor: pointer;
+  user-select: none;
+}
+
+/* PRINT */
+@media print {
+  @page { size: A4 landscape; margin: 10mm;   
+  .cal-print { font-family: 'Times New Roman', serif; color: #000; font-size: 10px; }
+  .cal-print h1 { font-size: 16px; text-align: center; margin: 0 0 8px; text-transform: uppercase; }
+  .cal-print h2 { font-size: 13px; margin: 10px 0 5px; }
+  .cal-print h3 { font-size: 11px; margin: 6px 0 3px; }
+
+  .cal-months {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 4mm; margin-bottom: 6mm;
+  }
+  .cal-month { page-break-inside: avoid; border: 1px solid #000; padding: 2mm; }
+  .cal-month-name { font-weight: bold; text-align: center; text-transform: capitalize; margin-bottom: 2px; font-size: 10px; }
+  .cal-month table { width: 100%; border-collapse: collapse; }
+  .cal-month th { font-size: 8px; font-weight: normal; color: #666; padding: 1px; text-align: center; }
+  .cal-month td { text-align: center; padding: 1px; font-size: 9px; border: 1px solid #eee; }
+  .cal-month td.w { background: #f0f0f0; color: #666; }
+  .cal-month td.h { background: #ffe0e0; color: #a00; font-weight: bold; }
+  .cal-month td.s { background: #fff3d0; }
+  .cal-month td.v { text-decoration: underline; }
+
+  .cal-norm { width: 100%; border-collapse: collapse; font-size: 9px; margin-bottom: 4mm; }
+  .cal-norm th, .cal-norm td { border: 1px solid #000; padding: 2px 4px; }
+  .cal-norm th { background: #eee; text-align: center; }
+  .cal-norm td.num { text-align: right; }
+  .cal-norm tr.total td { background: #f5f5f5; }
+
+  .cal-lists { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+  .cal-lists ul { margin: 0; padding-left: 14px; font-size: 9px; line-height: 1.4; }
+  .cal-lists li { margin-bottom: 1px; }
+
+  .cal-footer { margin-top: 6mm; font-size: 8px; color: #666; text-align: right; }} /* Горизонтальная ориентация и отступы 1 см */
+  body { background: #fff; font-size: 12px; color: #000; }
+  #app, .topbar, .toolbar, .sidebar, .backdrop, .toast, .content { display: none !important; }
+  
+  #printArea { display: block !important; width: 100%; padding: 0; }
+  .act { font-family: 'Times New Roman', serif; color: #000; 
+  /* Общие настройки для календаря */
+  .cal-print-page {
+    page-break-after: always;
+    break-after: page;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  
+  /* Сетка для двух месяцев на одной странице */
+  .cal-print-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5mm;
+  }
+
+  /* Таблицы в печатном календаре */
+  .cal-print .cal-month { border: 1px solid #000; padding: 2mm; }
+  .cal-print .cal-month-name { font-weight: bold; text-align: center; font-size: 12pt; margin-bottom: 2px; }
+  .cal-print table { width: 100%; border-collapse: collapse; }
+  .cal-print th, .cal-print td { border: 1px solid #999; padding: 1px; text-align: center; font-size: 9pt; }
+  }
+  .act h1 { font-size: 18px; text-align: center; margin: 0 0 15px; text-transform: uppercase; }
+  .act p { margin: 5px 0; }
+  
+  /* Таблица носителя */
+  .act table { width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 12px; }
+  .act th, .act td { border: 1px solid #000; padding: 4px 8px; text-align: left; }
+  
+  /* Убираем бейджи и делаем статус текстом */
+  .act .badge { border: none; padding: 0; font-weight: normal; background: none !important; color: #000 !important; font-size: 12px; }
+  .act .exp-red { color: #000 !important; font-weight: bold; }
+  
+  /* Подписи */
+  .act .sign { margin-top: 30px; display: flex; justify-content: space-between; gap: 40px; page-break-inside: avoid; }
+  .act .sign div { width: 45%; border-top: 1px solid #000; padding-top: 5px; text-align: center; font-size: 12px; }
+}
+#printArea { display: none; }
+
+@media(max-width:900px){
+  #app{grid-template-columns:1fr}
+  .sidebar{position:fixed;left:-230px;top:0;bottom:0;width:230px;z-index:60;
+    transition:left .2s}
+  .sidebar.open{left:0}
+  .form{grid-template-columns:1fr}
+}
+
+/* Стили для наклеек */
+@media print {
+  @page { size: A4; margin: 5mm; }
+  body { background: #fff; }
+  #app, .topbar, .toolbar, .sidebar, .backdrop, .toast, .content { display: none !important; }
+  #printArea { display: block !important; }
+  .qr-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5mm; page-break-inside: avoid; }
+  .qr-label { border: 1px solid #000; padding: 4mm; display: flex; align-items: center; gap: 4mm; page-break-inside: avoid; }
+  .qr-label canvas, .qr-label img {width: 25mm; height: 25mm; }
+  .qr-text { font-size: 10pt; line-height: 1.2; }
+  .qr-text b { font-size: 12pt; }
+}
+</style>
+</head>
+<body>
+
+<div id="loginScreen">
+  <form class="login-card" id="loginForm">
+    <h1>🔑 Журнал ключевых носителей</h1>
+    <p>Вход в систему</p>
+    <div class="login-err" id="loginErr"></div>
+    <label>Логин<input id="li_login" required autocomplete="username" value="admin"></label>
+    <label>Пароль<input id="li_pass" type="password" required autocomplete="current-password" value="admin123"></label>
+    <button class="btn primary" style="width:100%;justify-content:center;padding:10px"
+      type="submit">Войти</button>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">🔑 Журнал носителей</div>
+    <nav class="nav">
+      <a href="#dashboard" data-view="dashboard">📊 Дашборд</a>
+      <a href="#journal" data-view="journal">📋 Журнал</a>
+      <a href="#assets" data-view="assets">🖥️ Оборудование</a>      
+      <a href="#employees" data-view="employees">👤 Сотрудники</a>
+      <a href="#calendar" data-view="calendar">📅 Календарь</a>
+      <a href="#types" data-view="types" data-role="admin">🏷 Типы сертификатов</a>
+      <a href="#users" data-view="users" data-role="admin">👥 Пользователи</a>
+      <a href="#audit" data-view="audit" data-role="admin,auditor">📜 Аудит-лог</a>
+      <div class="nav-sep"></div>
+      <a href="#admin" data-view="admin" data-role="admin">⚙ Администрирование</a>
+      <a href="#profile" data-view="profile">👤 Профиль</a>
+    </nav>
+    <div class="user-box">
+      <b id="ub_name">—</b>
+      <span class="role" id="ub_role">—</span>
+      <button id="btnLogout">Выйти</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <button class="btn sm" id="btnMenu" style="display:none">☰</button>
+      <h2 id="viewTitle">Журнал</h2>
+      <span id="topbarActions"></span>
+    </div>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="backdrop" id="backdrop">
+  <div class="modal">
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+    <footer id="modalFooter"></footer>
+  </div>
+</div>
+
+<div id="printArea"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   API
+   ============================================================ */
+const API = {
+  async req(method,url,body){
+    const r = await fetch(url,{
+      method,
+      headers: body ? {'Content-Type':'application/json'} : {},
+      credentials:'include',
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if(r.status===401){ session=null; showLogin(); throw new Error('Не авторизован'); }
+    if(!r.ok){
+      let msg = r.statusText;
+      try{ msg = (await r.json()).error || msg; }catch{}
+      throw new Error(msg);
+    }
+    if(r.status===204) return null;
+    return r.json();
+  },
+  login:(login,password)=>API.req('POST','/api/auth/login',{login,password}),
+  logout:()=>API.req('POST','/api/auth/logout'),
+  me:()=>API.req('GET','/api/auth/me'),
+  changePassword:(oldPassword,newPassword)=>
+    API.req('POST','/api/auth/change-password',{oldPassword,newPassword}),
+
+  carriers:(f={})=>API.req('GET','/api/carriers?with=certificates&'+new URLSearchParams(
+    Object.fromEntries(Object.entries(f).filter(([,v])=>v!=null && v!=='')))),
+  addCarrier:c=>API.req('POST','/api/carriers',c),
+  updCarrier:(id,c)=>API.req('PATCH','/api/carriers/'+id,c),
+  delCarrier:id=>API.req('DELETE','/api/carriers/'+id),
+
+  certTypes:()=>API.req('GET','/api/certificates/types'),
+  addCertType:(t)=>API.req('POST','/api/certificates/types',t),
+  updCertType:(c,t)=>API.req('PATCH','/api/certificates/types/'+c,t),
+  delCertType:(c)=>API.req('DELETE','/api/certificates/types/'+c),
+
+  certs:(f={})=>API.req('GET','/api/certificates?'+new URLSearchParams(f)),
+  addCert:c=>API.req('POST','/api/certificates',c),
+  updCert:(id,c)=>API.req('PATCH','/api/certificates/'+id,c),
+  delCert:id=>API.req('DELETE','/api/certificates/'+id),
+
+  employees:()=>API.req('GET','/api/employees'),
+  addEmployee:(e)=>API.req('POST','/api/employees',e),
+  updEmployee:(id,e)=>API.req('PATCH','/api/employees/'+id,e),
+  delEmployee:(id)=>API.req('DELETE','/api/employees/'+id),
+
+  assets:(f={})=>API.req('GET','/api/assets?'+new URLSearchParams(
+    Object.fromEntries(Object.entries(f).filter(([,v])=>v!=null && v!=='')))),
+  assetTypes:()=>API.req('GET','/api/assets/types'),
+  addAsset:(a)=>API.req('POST','/api/assets',a),
+  updAsset:(id,a)=>API.req('PATCH','/api/assets/'+id,a),
+  delAsset:(id)=>API.req('DELETE','/api/assets/'+id),
+
+  users:()=>API.req('GET','/api/users'),
+  addUser:u=>API.req('POST','/api/users',u),
+  updUser:(id,u)=>API.req('PATCH','/api/users/'+id,u),
+  delUser:id=>API.req('DELETE','/api/users/'+id),
+
+  audit:(limit=500)=>API.req('GET','/api/audit?limit='+limit),
+
+  assetHistory:(id)=>API.req('GET','/api/assets/'+id+'/history'),
+
+  calendarYears:()=>API.req('GET','/api/calendar/years'),
+  calendar:(year)=>API.req('GET','/api/calendar/'+year),
+  seedCalendar:(year)=>API.req('POST','/api/calendar/'+year+'/seed'),
+  deleteCalendar:(year)=>API.req('DELETE','/api/calendar/'+year),
+  vacations:(f={})=>API.req('GET','/api/vacations?'+new URLSearchParams(f)),
+  addVacation:(v)=>API.req('POST','/api/vacations',v),
+  updVacation:(id,v)=>API.req('PATCH','/api/vacations/'+id,v),
+  delVacation:(id)=>API.req('DELETE','/api/vacations/'+id),
+
+  statuses:(all=false)=>API.req('GET','/api/asset-statuses' + (all ? '?all=1' : '')),
+  addStatus:(s)=>API.req('POST','/api/asset-statuses',s),
+  updStatus:(code,s)=>API.req('PATCH','/api/asset-statuses/'+code,s),
+  delStatus:(code)=>API.req('DELETE','/api/asset-statuses/'+code),
+};
+
+/* ============================================================
+   УТИЛИТЫ
+   ============================================================ */
+const $ = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAY = 86400000;
+const fmtDate = s => { 
+  if(!s) return '—'; 
+  // Берем первые 10 символов (YYYY-MM-DD) и переставляем местами
+  const str = String(s).slice(0, 10); 
+  const parts = str.split('-');
+  if (parts.length === 3) {
+    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+  }
+  return esc(s); 
+};
+const todayISO = ()=> new Date().toISOString().slice(0,10);
+
+function daysBetween(to){ if(!to) return null; return Math.ceil((new Date(to)-new Date())/DAY); }
+function daysLeftOfCert(c){ if(!c || !c.validTo) return null; return daysBetween(c.validTo); }
+function statusOfCert(c){
+  if(!c) return 'active'; if(c.status==='revoked') return 'revoked'; if(c.status==='reserved') return 'reserved';
+  const dl = daysLeftOfCert(c); if(dl!==null && dl<0) return 'expired'; return 'active';
+}
+function badgeOf(st){
+  return {
+    active:   '<span class="badge active">Активен</span>',
+    returned: '<span class="badge returned">Возвращён</span>',
+    expired:  '<span class="badge expired">Истёк</span>',
+    reserved: '<span class="badge reserved">Резерв</span>',
+    revoked:  '<span class="badge revoked">Отозван</span>',
+  }[st] || '';
+}
+
+let toastTimer;
+function toast(msg,type=''){
+  const t=$('#toast'); t.textContent=msg; t.className='toast show '+type;
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600);
+}
+function debounce(fn,ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a),ms); }; }
+
+function normCarrier(r){
+  return {
+    id: r.id, ppp: r.ppp,
+    issueDate: r.issue_date ? r.issue_date.slice(0,10) : '',
+    carrierType: r.carrier_type,
+    carrierSerial: r.carrier_serial,
+    employee: r.employee,
+    position: r.position,
+    department: r.department,
+    status: r.status,
+    signCert: r.sign_cert,
+    signCarrier: r.sign_carrier,
+    signatureData: r.signature_data,
+    twoFactor: r.two_factor,
+    returnMark: r.return_mark ? r.return_mark.slice(0,10) : '',
+    certificates: (r.certificates||[]).map(normCert),
+  };
+}
+function normCert(c){
+  return {
+    id: c.id, carrierId: c.carrier_id,
+    certType: c.cert_type,
+    typeName: c.type_name,
+    typeTitle: c.type_title,
+    serialNumber: c.serial_number,
+    validFrom: c.valid_from ? c.valid_from.slice(0,10) : '',
+    validTo: c.valid_to ? c.valid_to.slice(0,10) : '',
+    status: c.status,
+    note: c.note,
+  };
+}
+function normUser(u){
+  return { id:u.id, login:u.login, fullName:u.full_name, role:u.role,
+           active:u.active, created:u.created, lastLogin:u.last_login };
+}
+
+let session = null;
+async function tryAutoLogin(){
+  try{
+    const u = await API.me();
+    session = { id:u.id, login:u.login, role:u.role, fullName:u.fullName };
+    return true;
+  }catch{ return false; }
+}
+function showLogin(){ $('#loginScreen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
+function showApp(){ $('#loginScreen').classList.add('hidden'); $('#app').classList.remove('hidden'); }
+function can(roles){ return session && roles.split(',').includes(session.role); }
+
+$('#loginForm').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const err=$('#loginErr'); err.textContent='';
+  try{
+    const { user } = await API.login($('#li_login').value.trim(), $('#li_pass').value);
+    session = { id:user.id, login:user.login, role:user.role, fullName:user.fullName };
+    showApp(); bootApp();
+  }catch(ex){ err.textContent = ex.message; }
+});
+$('#btnLogout').onclick = async ()=>{ try{ await API.logout(); }catch{} session=null; showLogin(); };
+$('#btnMenu').onclick = ()=> $('#sidebar').classList.toggle('open');
+
+let currentView = 'journal';
+let certTypes = [];
+
+function bootApp(){
+  $('#ub_name').textContent = session.fullName;
+  $('#ub_role').textContent = session.role;
+  $$('.nav a[data-role]').forEach(a=>a.classList.toggle('hidden', !can(a.dataset.role)));
+  if(window.innerWidth<=900) $('#btnMenu').style.display='inline-flex';
+  window.removeEventListener('hashchange', route);
+  window.addEventListener('hashchange', route);
+  API.certTypes().then(t=>{ certTypes = t; }).catch(()=>{});
+  route();
+}
+
+async function route(){
+  const h = location.hash.replace('#','') || 'journal';
+  const allowed = {
+    dashboard:()=>true, journal:()=>true, assets:()=>true, employees:()=>true, calendar:()=>true, profile:()=>true,
+    types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin')
+  };
+  if(!allowed[h] || !allowed[h]()){ location.hash='journal'; return; }
+  currentView = h;
+  $$('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===h));
+  const titles = {dashboard:'Дашборд',journal:'Журнал',assets:'Оборудование',employees:'Сотрудники',types:'Типы сертификатов',
+                  users:'Пользователи',audit:'Аудит-лог', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования'};
+  $('#viewTitle').textContent = titles[h]||'';
+  await renderTopbarActions();
+  try{
+    if(h==='dashboard') await renderDashboard();
+    if(h==='journal')   await renderJournal();
+    if(h==='assets') await renderAssets();
+    if(h==='employees') await renderEmployees();
+    if(h==='calendar')  await renderCalendar();    
+    if(h==='types')     await renderTypes();
+    if(h==='users')     await renderUsers();
+    if(h==='audit')     await renderAudit();
+    if(h==='profile')   await renderProfile();
+    if(h==='admin')     await renderAdmin();           // <-- НОВОЕ
+    if(h==='admin-statuses') await renderAdminStatuses(); // <-- НОВОЕ
+    
+  }catch(ex){
+    if(ex.message!=='Не авторизован') toast(ex.message,'error');
+  }
+}
+
+async function renderTopbarActions(){
+  const box = $('#topbarActions'); box.innerHTML='';
+  if(currentView==='journal' && can('admin,operator')){
+    box.innerHTML = `<button class="btn primary" id="tbAdd">➕ Носитель</button>
+      <label class="btn" style="cursor:pointer">📥 Импорт Excel
+        <input type="file" id="tbImport" accept=".xlsx,.xls" hidden></label>
+      <button class="btn" id="tbExport">⬇️ Экспорт CSV</button>
+      <button class="btn" id="tbExportExcel" style="background:#16a34a; color:white; border:none;">📊 Скачать Excel</button>
+      <button class="btn" id="tbPrint">🖨 Печать списка</button>`;
+    $('#tbAdd').onclick = ()=>openCarrierModal(null);
+    $('#tbImport').onchange = importExcel;
+    $('#tbExport').onclick = exportCsv;
+    $('#tbPrint').onclick = printJournal;
+    $('#tbExportExcel').onclick = () => {window.location.href = '/api/export/excel';};
+  }
+  
+  if(currentView==='users' && can('admin')){
+    box.innerHTML = `<button class="btn primary" id="tbAddUser">➕ Пользователь</button>`;
+    $('#tbAddUser').onclick = ()=>openUserModal(null);  
+  }
+  if(currentView==='types' && can('admin')){
+    box.innerHTML = `<button class="btn primary" id="tbAddType">➕ Тип</button>`;
+    $('#tbAddType').onclick = ()=>openTypeModal(null);
+  }
+}
+
+/* ============================================================
+   ЖУРНАЛ (Сводный вид)
+   ============================================================ */
+let journalData = [];
+let filters = { q:'', status:'' };
+let sortKey = 'ppp', sortDesc = false;
+let page = 1, pageSize = 50;
+
+const SORT_ACCESSORS = {
+  ppp:           r => r.ppp ?? 0,
+  carrierType:   r => r.carrierType || '',
+  carrierSerial: r => r.carrierSerial || '',
+  employee:      r => r.employee || '',
+};
+
+function getSorted(rows){
+  const get = SORT_ACCESSORS[sortKey] || (r => r[sortKey]);
+  const arr = [...rows];
+  arr.sort((a,b)=>{
+    let va = get(a), vb = get(b);
+    if(va==null) va=''; if(vb==null) vb='';
+    if(typeof va==='number' && typeof vb==='number') return sortDesc?vb-va:va-vb;
+    return sortDesc
+      ? String(vb).localeCompare(String(va),'ru',{numeric:true})
+      : String(va).localeCompare(String(vb),'ru',{numeric:true});
+  });
+  return arr;
+}
+
+function head(key,label){
+  const sorted = sortKey===key;
+  return `<th data-key="${key}" class="${sorted?'sorted'+(sortDesc?' desc':''):''}">${label}</th>`;
+}
+
+async function renderJournal(){
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <input id="fl_q" placeholder="Поиск: ФИО, номер, подразделение…" value="${esc(filters.q)}">
+      <select id="fl_status">
+        <option value="">Все статусы</option>
+        ${['active','expired','revoked','reserved'].map(s=>
+          `<option value="${s}" ${filters.status===s?'selected':''}>${
+            {active:'Активен',expired:'Истёк',revoked:'Отозван',reserved:'Резерв'}[s]
+          }</option>`).join('')}
+      </select>
+      <span class="spacer"></span>
+      <span id="fl_stat" style="color:var(--muted)"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            ${head('ppp','№')}
+            ${head('carrierType','Носитель')}
+            ${head('carrierSerial','Серийный №')}
+            ${head('employee','ФИО сотрудника')}
+            <th>Сертификаты (Выпущен — Действует до)</th>
+            <th>Статус серт.</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="toolbar" style="margin-top:12px" id="pager"></div>
+  `;
+  
+  $('#fl_q').oninput = debounce(async e=>{ filters.q = e.target.value; page=1; await loadAndDraw(); }, 300);
+  $('#fl_status').onchange = async e=>{ filters.status = e.target.value; page=1; await loadAndDraw(); };
+  
+  $$('th[data-key]').forEach(th=>th.onclick=()=>{
+    const k=th.dataset.key;
+    if(sortKey===k) sortDesc=!sortDesc; else {sortKey=k; sortDesc=false;}
+    drawJournalTable();
+  });
+  await loadAndDraw();
+}
+
+async function loadAndDraw(){
+  try {
+    const raw = await API.carriers({ status: filters.status }); // Передаем только статус, поиск делаем локально
+    const allData = raw.map(normCarrier);
+    
+    // Фильтруем локально
+    const q = filters.q.toLowerCase().trim();
+    if (q) {
+      journalData = allData.filter(r => {
+        const text = `${r.employee} ${r.position} ${r.department} ${r.carrierSerial} ${r.carrierType}`.toLowerCase();
+        return text.includes(q);
+      });
+    } else {
+      journalData = allData;
+    }
+    
+    drawJournalTable();
+  } catch(ex){ toast(ex.message,'error'); }
+}
+
+function drawJournalTable(){
+  let base = [...journalData];
+  if(filters.status){
+    base = base.filter(r => {
+      if(!r.certificates?.length) return filters.status === 'active';
+      return r.certificates.some(c => statusOfCert(c) === filters.status);
+    });
+  }
+
+  const sorted = getSorted(base);
+  const total = sorted.length;
+  const pages = Math.max(1, Math.ceil(total/pageSize));
+  if(page>pages) page=pages;
+  const slice = sorted.slice((page-1)*pageSize, page*pageSize);
+
+  const tb = $('#tbody');
+  if(!slice.length){
+    tb.innerHTML = `<tr><td colspan="7" class="empty">Нет записей</td></tr>`;
+  }else{
+    tb.innerHTML = slice.map(r=>{
+      // Рендер сертификатов в столбик
+      let certsHtml = '';
+      let statusHtml = '';
+      
+      if(!r.certificates || r.certificates.length === 0) {
+        certsHtml = '<span style="color:var(--muted)">Нет сертификатов</span>';
+        statusHtml = '—';
+      } else {
+        certsHtml = r.certificates.map(c => {
+          const type = c.typeName || c.certType;
+          
+          // Кнопка редактирования для каждого сертификата
+          const editBtn = can('admin,operator') 
+            ? `<button class="btn sm" style="padding:0 4px; margin-left:8px; font-size:11px; background:none; border:none;" data-act="editCert" data-id="${c.id}" title="Редактировать сертификат">✏️</button> 
+              <button class="btn sm danger" style="padding:0 4px; margin-left:5px; font-size:10px;" data-act="delCert" data-id="${c.id}" title="Удалить">🗑</button>`
+            : '';
+
+          return `<div style="font-size: 12px; margin-bottom: 4px; display:flex; align-items:center;">
+            <span><b>${type}</b>: ${fmtDate(c.validFrom)} — ${fmtDate(c.validTo)}</span>
+            ${editBtn}
+          </div>`;
+        }).join('');
+
+        statusHtml = r.certificates.map(c => {
+          const dl = daysLeftOfCert(c);
+          if (dl === null) return '<div style="font-size: 12px; margin-bottom: 4px;">—</div>';
+          
+          const isExp = dl < 0;
+          const isWarn = dl >= 0 && dl < 60;
+          const cls = isExp ? 'badge expired' : (isWarn ? 'badge reserved' : 'badge active');
+          const text = isExp ? `Истёк (-${-dl} дн.)` : `Осталось ${dl} дн.`;
+          
+          return `<div style="margin-bottom: 4px;"><span class="${cls}" style="font-size:11px;">${text}</span></div>`;
+        }).join('');
+      }
+
+      return `<tr>
+        <td class="num">${r.ppp ?? ''}</td>
+        <td>${esc(r.carrierType)}</td>
+        <td class="num"><b>${esc(r.carrierSerial)}</b></td>
+        <td>
+          <b>${esc(r.employee)}</b><br>
+          <span style="font-size:11px; color:var(--muted)">${esc(r.position||'')} ${r.department?'· '+esc(r.department):''}</span>
+        </td>
+        <td class="wrap-text">${certsHtml}</td>
+        <td>${statusHtml}</td>
+        <td style="text-align: right;">
+          ${can('admin,operator') ? `
+            <div style="display: flex; gap: 4px; justify-content: flex-end;">
+              <button class="btn sm" data-act="addCert" data-id="${r.id}" title="Добавить серт.">➕</button>
+              <button class="btn sm" data-act="editCarrier" data-id="${r.id}" title="Ред. носитель">📝</button>
+              <button class="btn sm" data-act="printAct" data-id="${r.id}" title="Акт">🖨</button>
+              <button class="btn sm danger" data-act="delCarrier" data-id="${r.id}" title="Удалить носитель">🗑</button>
+            </div>
+          `:''}
+        </td>
+      </tr>`;
+    }).join('');
+  }
+  
+  $('#fl_stat').textContent = `Записей: ${total}`;
+  $('#pager').innerHTML = total<=pageSize ? '' : `
+    <button class="btn sm" ${page===1?'disabled':''} id="pgPrev">← Назад</button>
+    <span style="color:var(--muted)">Стр. ${page} из ${pages}</span>
+    <button class="btn sm" ${page===pages?'disabled':''} id="pgNext">Вперёд →</button>
+    <select id="pgSize" style="margin-left:auto">
+      ${[10,25,50,100,200].map(n=>`<option ${n===pageSize?'selected':''}>${n}</option>`).join('')}
+    </select>`;
+  if($('#pgPrev')) $('#pgPrev').onclick = ()=>{page--; drawJournalTable();};
+  if($('#pgNext')) $('#pgNext').onclick = ()=>{page++; drawJournalTable();};
+  if($('#pgSize')) $('#pgSize').onchange = e=>{pageSize=+e.target.value; page=1; drawJournalTable();};
+
+  tb.onclick = handleTableClick;
+}
+
+async function handleTableClick(e){
+  const b = e.target.closest('button[data-act]'); if(!b) return;
+  const id = b.dataset.id, act = b.dataset.act;
+
+  if(act==='editCarrier'){
+    const r = journalData.find(x=>x.id===id);
+    return openCarrierModal(r);
+  }
+  if(act==='addCert') return openCertModal(id, null);
+  if(act==='editCert'){
+    for(const r of journalData){
+      const c = r.certificates?.find(x=>x.id===id);
+      if(c) return openCertModal(r.id, c);
+    }
+    return;
+  }
+  if(act==='delCert'){
+    if(!confirm('Удалить сертификат?')) return;
+    try{ await API.delCert(id); await loadAndDraw(); toast('Удалено','ok'); }
+    catch(ex){ toast(ex.message,'error'); }
+    return;
+  }
+  if(act==='delCarrier'){
+    if(!confirm('Удалить носитель со всеми сертификатами?')) return;
+    try{ await API.delCarrier(id); await loadAndDraw(); toast('Удалено','ok'); }
+    catch(ex){ toast(ex.message,'error'); }
+    return;
+  }
+  if(act==='printAct'){
+    const r = journalData.find(x=>x.id===id);
+    if(r) printAct(r);
+  }
+}
+
+/* ============================================================
+   МОДАЛКА НОСИТЕЛЯ
+   ============================================================ */
+let editCarrierId = null;
+
+async function openCarrierModal(row){
+  editCarrierId = row ? row.id : null;
+  $('#modalTitle').textContent = row ? 'Редактирование носителя' : 'Новый носитель';
+  const types = ['JaCarta PKI','eToken 5110','eTokenPRO Java','eToken Pro 64k Card 4.2b','IDCore30B eToken 1.7.7','смарт-карта'];
+  
+  let allEmployees = [];
+  let existingCarriers = [];
+  
+  try {
+    const [emps, cars] = await Promise.all([API.employees(), API.carriers()]);
+    allEmployees = emps;
+    existingCarriers = cars;
+  } catch(e){ toast('Ошибка загрузки данных','error'); return; }
+
+  // Фильтруем тех, у кого нет ключа
+  const availableEmployees = allEmployees.filter(emp => {
+    const hasCarrier = existingCarriers.some(car => car.employee === emp.full_name);
+    if (row && row.employee === emp.full_name) return true;
+    return !hasCarrier;
+  });
+
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <!-- ЗАМЕНИЛИ DATALIST НА КАСТОМНЫЙ СПИСОК -->
+      <div class="full autocomplete-wrap">
+        <label style="display:block; margin-bottom:4px; font-size:12px; color:var(--muted);">Сотрудник (начните вводить ФИО)</label>
+        <input id="m_employee_search" placeholder="Поиск по ФИО..." value="${esc(row?.employee)}" autocomplete="off" style="width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px;">
+        <div id="emp_dropdown" class="autocomplete-list"></div>
+      </div>
+      
+      <label>Дата выдачи<input type="date" id="m_issueDate" value="${row?.issueDate||todayISO()}"></label>
+      <label>Вид носителя
+        <select id="m_carrierType">${types.map(c=>`<option ${row?.carrierType===c?'selected':''}>${c}</option>`).join('')}</select>
+      </label>
+      <label>Номер / серия<input id="m_carrierSerial" value="${esc(row?.carrierSerial)}"></label>
+      
+      <label>Должность<input id="m_position" value="${esc(row?.position)}"></label>
+      <label>Подразделение<input id="m_department" value="${esc(row?.department)}"></label>
+      <label>Статус
+        <select id="m_status">
+          ${statuses.map(s => `
+            <option value="${s.code}" ${item?.status === s.code ? 'selected' : ''}>${esc(s.name)}</option>
+          `).join('')}
+        </select>
+      </label>
+      
+      <label>Отметка о возврате<input type="date" id="m_returnMark" value="${row?.returnMark||''}"></label>
+      <label class="full">Роспись (сертификат)<input id="m_signCert" value="${esc(row?.signCert)}"></label>
+      <label class="full">Роспись (носитель)<input id="m_signCarrier" value="${esc(row?.signCarrier)}"></label>
+      <label class="check full">
+        <input type="checkbox" id="m_twoFactor" ${row?.twoFactor?'checked':''}>
+        Двухфакторная аутентификация
+      </label>
+
+      <!-- Блок подписи в самом низу -->
+      <div class="full" style="margin-top: 10px;">
+        <label style="display:block; margin-bottom:4px; font-size:12px; color:var(--muted);">Подпись сотрудника (при получении)</label>
+        <div style="border:1px solid #ccc; border-radius:8px; background:#f8fafc; padding:4px;">
+          <canvas id="signature-pad" style="touch-action:none; background:#fff; cursor:crosshair; border-radius:4px; width: 100%;"></canvas>
+        </div>
+        <button type="button" class="btn sm" id="clear-signature" style="margin-top:8px;">Очистить подпись</button>
+      </div>
+    </div>`;
+
+  // --- УМНЫЙ ПОИСК С ПРИВЕДЕНИЕМ К НИЖНЕМУ РЕГИСТРУ ---
+  const searchInput = $('#m_employee_search');
+  const dropdown = $('#emp_dropdown');
+  
+  const renderDropdown = (query = '') => {
+    const q = query.toLowerCase().trim();
+    
+    const filtered = availableEmployees.filter(emp => {
+      if (!q) return true; 
+      // Принудительно приводим ФИО к нижнему регистру
+      const fullName = String(emp.full_name || '').toLowerCase();
+      return fullName.includes(q);
+    });
+    
+    if (filtered.length === 0) {
+      dropdown.innerHTML = '<div style="color:var(--muted); cursor:default; padding: 8px;">Ничего не найдено</div>';
+    } else {
+      dropdown.innerHTML = filtered.slice(0, 50).map(e => 
+        `<div data-name="${esc(e.full_name)}" data-pos="${esc(e.position||'')}" data-dept="${esc(e.department||'')}" style="padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #f1f5f9;">
+          <b>${esc(e.full_name)}</b> <small style="color: var(--muted); margin-left:5px;">${esc(e.position || '')}</small>
+        </div>`
+      ).join('');
+    }
+  };
+
+  searchInput.onfocus = () => {
+    renderDropdown(searchInput.value);
+    dropdown.style.display = 'block';
+  };
+
+  searchInput.oninput = (e) => {
+    renderDropdown(e.target.value);
+    dropdown.style.display = 'block';
+    
+    const exactMatch = availableEmployees.find(emp => emp.full_name === e.target.value);
+    if (exactMatch) {
+      $('#m_position').value = exactMatch.position || '';
+      $('#m_department').value = exactMatch.department || '';
+    }
+  };
+
+  dropdown.onclick = (e) => {
+    const div = e.target.closest('div[data-name]');
+    if (!div) return;
+    searchInput.value = div.dataset.name;
+    $('#m_position').value = div.dataset.pos;
+    $('#m_department').value = div.dataset.dept;
+    dropdown.style.display = 'none';
+  };
+
+  // Закрываем список при клике вне его
+  document.onmousedown = (e) => {
+    if (!searchInput.contains(e.target) && !dropdown.contains(e.target)) {
+      dropdown.style.display = 'none';
+    }
+  };
+  
+  // --- ИНИЦИАЛИЗАЦИЯ ПОДПИСИ ---
+  const canvas = document.getElementById('signature-pad');
+  if (canvas) {
+    setTimeout(() => {
+      const ratio = Math.max(window.devicePixelRatio || 1, 1);
+      canvas.width = canvas.offsetWidth * ratio;
+      canvas.height = 150 * ratio;
+      canvas.getContext("2d").scale(ratio, ratio);
+      canvas.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+      canvas.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+
+      const signaturePad = new SignaturePad(canvas, {
+        backgroundColor: 'rgba(255, 255, 255, 0)',
+        penColor: 'rgb(29, 78, 216)'
+      });
+
+      if (row && row.signatureData) {
+         signaturePad.fromDataURL(row.signatureData);
+      }
+
+      document.getElementById('clear-signature').onclick = (e) => {
+        e.preventDefault();
+        signaturePad.clear();
+      };
+
+      window.getSignature = () => {
+        if (signaturePad.isEmpty()) return row?.signatureData || null;
+        return signaturePad.toDataURL('image/png');
+      };
+    }, 100);
+  } else {
+    window.getSignature = () => null;
+  }
+  
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="mCancel">Отмена</button>
+    <button class="btn primary" id="mSave">Сохранить</button>`;
+  $('#mCancel').onclick = closeModal;
+  $('#mSave').onclick = saveCarrier;
+  $('#backdrop').classList.add('open');
+}
+
+async function saveCarrier(){
+  const rec = {
+    issueDate:    $('#m_issueDate')?.value || null,
+    carrierType:  $('#m_carrierType')?.value,
+    carrierSerial:$('#m_carrierSerial')?.value.trim(),
+    employee:     $('#m_employee_search')?.value.trim() || $('#m_employee')?.value.trim(),
+    position:     $('#m_position')?.value.trim(),
+    department:   $('#m_department')?.value.trim(),
+    status:       $('#m_status')?.value,
+    returnMark:   $('#m_returnMark')?.value || null,
+    signCert:     $('#m_signCert')?.value.trim(),
+    signCarrier:  $('#m_signCarrier')?.value.trim(),
+    twoFactor:    $('#m_twoFactor')?.checked,
+    signature_data: window.getSignature ? window.getSignature() : null
+  };
+  if(!rec.employee){ toast('Укажите ФИО','error'); return; }
+  try{
+    if(editCarrierId) await API.updCarrier(editCarrierId, rec);
+    else              await API.addCarrier(rec);
+    closeModal(); toast('Сохранено','ok'); await loadAndDraw();
+  }catch(ex){ toast(ex.message,'error'); }
+}
+
+/* ============================================================
+   МОДАЛКА СЕРТИФИКАТА
+   ============================================================ */
+let editCertId = null;
+async function openCertModal(carrierId, cert){
+  editCertId = cert ? cert.id : null;
+  
+  // Загружаем свежий справочник типов
+  try {
+    certTypes = await API.certTypes();
+  } catch(e) { console.error("Не удалось обновить справочник"); }
+
+  const carrier = journalData.find(r=>r.id===carrierId);
+  const typeOpts = certTypes.length
+    ? certTypes
+    : [{code:1,name:'2FA',title:'Двухфакторная аутентификация',default_valid_years:2},
+       {code:2,name:'ЦОД',title:'Система ЦОД',default_valid_years:2},
+       {code:3,name:'Оператор',title:'Оператор выпуска',default_valid_years:1},
+       {code:4,name:'Лок.Админ',title:'Локальный Админ',default_valid_years:1}];
+
+  $('#modalTitle').textContent = cert
+    ? `Сертификат на ${carrier?.carrierSerial||''}`
+    : `Новый сертификат на ${carrier?.carrierSerial||''}`;
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Тип сертификата
+        <select id="c_type">
+          ${typeOpts.map(t=>`
+            <option value="${t.code}" ${cert?.certType==t.code?'selected':''}>
+              ${t.code} — ${esc(t.name)} (срок ${t.default_valid_years} г.)
+            </option>`).join('')}
+        </select>
+      </label>
+      <label>Серийный номер<input id="c_serial" value="${esc(cert?.serialNumber)}"></label>
+      <label>Дата выпуска<input type="date" id="c_from" value="${cert?.validFrom ? String(cert.validFrom).slice(0,10) : todayISO()}"></label>
+      
+      <label>Действует до (расчет)<input type="text" id="c_to_preview" readonly style="background:#f1f5f9; cursor:not-allowed;"></label>
+      
+      <label>Статус
+        <select id="c_status">
+          ${['active','revoked','reserved'].map(s=>
+            `<option value="${s}" ${cert?.status===s?'selected':''}>${
+              {active:'Активен',revoked:'Отозван',reserved:'Резерв'}[s]
+            }</option>`).join('')}
+        </select>
+      </label>
+      <label class="full">Примечание<textarea id="c_note" rows="2">${esc(cert?.note)}</textarea></label>
+    </div>`;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="cCancel">Отмена</button>
+    <button class="btn primary" id="cSave">Сохранить</button>`;
+  
+  // Функция предпросмотра даты окончания
+  const updatePreview = () => {
+    const from = $('#c_from').value;
+    const type = +$('#c_type').value;
+    if(!from) { $('#c_to_preview').value = ''; return; }
+    
+    const t = certTypes.find(x => x.code === type) || { default_valid_years: 2 };
+    const parts = from.split('-'); 
+    if (parts.length === 3) {
+      const year = parseInt(parts[0]) + t.default_valid_years;
+      $('#c_to_preview').value = `${parts[2]}.${parts[1]}.${year}`;
+    }
+  };
+
+  updatePreview();
+  $('#c_from').oninput = updatePreview;
+  $('#c_type').onchange = updatePreview;
+
+  $('#cCancel').onclick = closeModal;
+  $('#cSave').onclick = async ()=>{
+    const rec = {
+      carrierId,
+      certType:     +$('#c_type').value,
+      serialNumber: $('#c_serial').value.trim(),
+      validFrom:    $('#c_from').value,
+      status:       $('#c_status').value,
+      note:         $('#c_note').value.trim(),
+    };
+    if(!rec.validFrom){ toast('Укажите дату выпуска','error'); return; }
+    try{
+      if(editCertId) await API.updCert(editCertId, rec);
+      else           await API.addCert(rec);
+      closeModal(); toast('Сохранено','ok'); await loadAndDraw();
+    }catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+
+function closeModal(){ $('#backdrop').classList.remove('open'); editCarrierId=null; editCertId=null; }
+$('#backdrop').addEventListener('click',e=>{ if(e.target.id==='backdrop') closeModal(); });
+
+/* ============================================================
+   ИМПОРТ EXCEL → POST /api/carriers/bulk
+   ============================================================ */
+async function importExcel(e){
+  const f = e.target.files[0]; if(!f) return;
+  const reader = new FileReader();
+  reader.onload = async ev=>{
+    try{
+      const wb = XLSX.read(ev.target.result, {type:'array', cellDates:true});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws,{defval:'',raw:false});
+
+      const payload = [];
+      for(const r of rows){
+        const employee = String(r['ФИО, должность и подразделение сотрудника']||'').trim();
+        if(!employee) continue;
+        const parts = employee.split(',').map(s=>s.trim());
+        const serial = String(r['Номер, серия ключевого носителя']||'').trim()
+          .replace(/С/g,'C');
+        payload.push({
+          issueDate:    toISO(r['дата выдачи']),
+          carrierType:  String(r['Вид ключевого носителя']||'').trim(),
+          carrierSerial:serial,
+          employee:     parts[0]||employee,
+          position:     parts[1]||'',
+          department:   parts[2]||'',
+          certificates: [{
+            certType: +(r['Вид сертификата *']||1),
+            validFrom:toISO(r['Период действия сертификата']),
+            serialNumber: String(r['Серийный номер сертификата']||'').trim(),
+            status:       r['Отметка о возврате ключевого носителя']?'revoked':'active',
+          }]
+        });
+      }
+
+      if(!payload.length){ toast('Нет валидных строк','error'); return; }
+      const { added } = await API.req('POST','/api/carriers/bulk', payload);
+      toast(`Импортировано: ${added} из ${payload.length}`,'ok');
+      await loadAndDraw();
+    }catch(ex){ toast('Ошибка импорта: '+ex.message,'error'); }
+    e.target.value='';
+  };
+  reader.readAsArrayBuffer(f);
+}
+function toISO(v){
+  if(!v) return null;
+  if(v instanceof Date) return v.toISOString().slice(0,10);
+  const s = String(v).trim();
+  const m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+  const d = new Date(s); return isNaN(d)?null:d.toISOString().slice(0,10);
+}
+
+/* ============================================================
+   ЭКСПОРТ CSV, ПЕЧАТЬ, ДАШБОРД, ТИПЫ, ПОЛЬЗОВАТЕЛИ, АУДИТ
+   ============================================================ */
+function exportCsv(){
+  const rows = journalData;
+  const head = ['№','Носитель','Серийный №','ФИО','Должность','Подразделение','Сертификаты'];
+  const body = rows.map(r=>{
+    const certs = (r.certificates||[]).map(c=>`${c.typeName}: ${c.validFrom} - ${c.validTo}`).join(' | ');
+    return [r.ppp||'', r.carrierType||'', r.carrierSerial||'', r.employee||'', r.position||'', r.department||'', certs].map(v=>String(v).replace(/;/g,',')).join(';');
+  });
+  const csv = '\uFEFF'+[head.join(';'), ...body].join('\n');
+  const blob = new Blob([csv],{type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `journal_${todayISO()}.csv`; a.click();
+}
+
+function printAct(r){
+  const certRows = (r.certificates||[]).map(c => {
+    const dl = daysLeftOfCert(c);
+    let statusText = 'Действителен';
+    if (dl !== null && dl < 0) statusText = 'Истёк';
+    if (c.status === 'revoked') statusText = 'Отозван';
+    
+    return `<tr>
+      <td>${esc(c.typeName || c.certType || '')}</td>      
+      <td>${fmtDate(c.validFrom)}</td>
+      <td>${fmtDate(c.validTo)}</td>
+      <td style="text-align:center;">${statusText}</td>
+    </tr>`;
+  }).join('');
+
+  // Формируем HTML для подписи (если она есть)
+  const signImg = r.signatureData 
+    ? `<img src="${r.signatureData}" style="max-height: 60px; max-width: 200px; display: block; margin: 0 auto 5px auto;">` 
+    : `<div style="height: 65px;"></div>`; // Пустое место, если подписи нет
+
+  $('#printArea').innerHTML = `
+    <div class="act">
+      <h1>Акт приёма-передачи ключевого носителя</h1>
+      <p style="text-align: right; margin-bottom: 20px;">Дата формирования: ${new Date().toLocaleDateString('ru-RU')}</p>
+      
+      <table style="margin-bottom: 20px;">
+        <tr><th style="width: 30%;">ФИО сотрудника</th><td><b>${esc(r.employee)}</b></td></tr>
+        <tr><th>Должность</th><td>${esc(r.position || '—')}</td></tr>
+        <tr><th>Подразделение</th><td>${esc(r.department || '—')}</td></tr>
+        <tr><th>Вид носителя</th><td>${esc(r.carrierType || '—')}</td></tr>
+        <tr><th>Серия / номер</th><td><b>${esc(r.carrierSerial || '—')}</b></td></tr>
+        <tr><th>Дата выдачи носителя</th><td>${fmtDate(r.issueDate)}</td></tr>
+      </table>
+
+      <p style="margin-bottom: 5px;"><b>Сертификаты, записанные на носитель:</b></p>
+      <table>
+        <thead>
+          <tr><th style="width: 30%;">Тип сертификата</th><th style="width: 25%;">Дата выпуска</th><th style="width: 25%;">Действует до</th><th style="width: 20%;">Статус</th></tr>
+        </thead>
+        <tbody>${certRows || '<tr><td colspan="4" style="text-align:center;">Нет привязанных сертификатов</td></tr>'}</tbody>
+      </table>
+
+      <p style="margin-top: 20px;">Ключевой носитель и перечисленные выше сертификаты переданы сотруднику в исправном состоянии. С правилами эксплуатации ознакомлен.</p>
+
+      <!-- Блок подписей -->
+      <div style="margin-top: 40px; display: flex; justify-content: space-between; page-break-inside: avoid;">
+        <div style="width: 45%;">
+          <div style="height: 65px;"></div>
+          <div style="border-bottom: 1px solid #000;"></div>
+          <div style="text-align: center; font-size: 12px; margin-top: 4px;">Выдал: ${esc(session.fullName)}</div>
+        </div>
+        <div style="width: 45%;">
+          ${signImg}
+          <div style="border-bottom: 1px solid #000;"></div>
+          <div style="text-align: center; font-size: 12px; margin-top: 4px;">Принял: ${esc(r.employee)}</div>
+        </div>
+      </div>
+    </div>`;
+  
+  // Ждем 100 мс, чтобы браузер успел отрисовать картинку, и только потом вызываем печать
+  setTimeout(() => {
+    window.print();
+  }, 100);
+}
+
+function printJournal(){
+  const rows = journalData;
+  $('#printArea').innerHTML = `
+    <div class="act">
+      <h1>Журнал учёта ключевых носителей</h1>
+      <p>Дата печати: ${new Date().toLocaleString('ru-RU')}</p>
+      <table>
+        <thead><tr><th>№</th><th>Дата</th><th>Носитель</th><th>Серийник</th><th>ФИО</th><th>Сертификаты</th></tr></thead>
+        <tbody>${rows.map(r=>{
+          const certs = (r.certificates||[]).map(c=>`${c.typeName}: ${fmtDate(c.validFrom)} - ${fmtDate(c.validTo)}`).join('<br>');
+          return `<tr><td>${r.ppp??''}</td><td>${fmtDate(r.issueDate)}</td><td>${esc(r.carrierType)}</td><td>${esc(r.carrierSerial)}</td><td>${esc(r.employee)}</td><td>${certs}</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>`;
+  window.print();
+}
+
+function computeMonthNorm(year, monthIdx){
+  const first = new Date(Date.UTC(year, monthIdx, 1));
+  const last  = new Date(Date.UTC(year, monthIdx + 1, 0));
+  const daysInMonth = last.getUTCDate();
+  let workDays = 0, weekendDays = 0;
+  const hours40 = { base: 0 }; // считаем ниже
+  let h40 = 0, h36 = 0, h24 = 0;
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${year}-${String(monthIdx+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const info = calDays[iso] || { type: 'work' };
+    const dow = new Date(Date.UTC(year, monthIdx, d)).getUTCDay();
+    if (info.type === 'work' || info.type === 'short') {
+      workDays++;
+      if (info.type === 'short') { h40 += 7; h36 += 6.3; h24 += 4.2; }
+      else                       { h40 += 8; h36 += 7.2; h24 += 4.8; }
+    } else {
+      weekendDays++;
+    }
+  }
+  return {
+    name: first.toLocaleDateString('ru-RU', { month: 'long' }),
+    calendarDays: daysInMonth,
+    workDays, weekendDays,
+    hours40: h40, hours36: +h36.toFixed(1), hours24: +h24.toFixed(1),
+  };
+}
+
+function generateNormTable(year) {
+  const months = Array.from({length: 12}, (_, i) => computeMonthNorm(year, i));
+  
+  // Функция для суммирования нескольких месяцев
+  const sumMonths = (mArray) => {
+    return mArray.reduce((acc, m) => ({
+      calendarDays: acc.calendarDays + m.calendarDays,
+      workDays: acc.workDays + m.workDays,
+      weekendDays: acc.weekendDays + m.weekendDays,
+      hours40: acc.hours40 + m.hours40,
+      hours36: acc.hours36 + m.hours36,
+      hours24: acc.hours24 + m.hours24,
+    }), { calendarDays: 0, workDays: 0, weekendDays: 0, hours40: 0, hours36: 0, hours24: 0 });
+  };
+
+  const renderRow = (name, data, isTotal = false) => {
+    const style = isTotal ? 'font-weight: bold; background: #f8fafc;' : '';
+    const fmt = (n) => Number.isInteger(n) ? n : n.toFixed(1).replace('.', ',');
+    return `<tr style="${style}">
+      <td style="border: 1px solid var(--line); padding: 6px; text-align: left;">${name}</td>
+      <td style="border: 1px solid var(--line); padding: 6px;">${data.calendarDays}</td>
+      <td style="border: 1px solid var(--line); padding: 6px;">${data.workDays}</td>
+      <td style="border: 1px solid var(--line); padding: 6px;">${data.weekendDays}</td>
+      <td style="border: 1px solid var(--line); padding: 6px;">${fmt(data.hours40)}</td>
+      <td style="border: 1px solid var(--line); padding: 6px;">${fmt(data.hours36)}</td>
+      <td style="border: 1px solid var(--line); padding: 6px;">${fmt(data.hours24)}</td>
+    </tr>`;
+  };
+
+  let html = '';
+
+  // Январь - Март + 1 квартал
+  html += renderRow('Январь', months[0]);
+  html += renderRow('Февраль', months[1]);
+  html += renderRow('Март', months[2]);
+  html += renderRow('1 квартал', sumMonths([months[0], months[1], months[2]]), true);
+
+  // Апрель - Июнь + 2 квартал + 1 полугодие
+  html += renderRow('Апрель', months[3]);
+  html += renderRow('Май', months[4]);
+  html += renderRow('Июнь', months[5]);
+  html += renderRow('2 квартал', sumMonths([months[3], months[4], months[5]]), true);
+  html += renderRow('1 полугодие', sumMonths(months.slice(0, 6)), true);
+
+  // Июль - Сентябрь + 3 квартал + 9 месяцев
+  html += renderRow('Июль', months[6]);
+  html += renderRow('Август', months[7]);
+  html += renderRow('Сентябрь', months[8]);
+  html += renderRow('3 квартал', sumMonths([months[6], months[7], months[8]]), true);
+  html += renderRow('9 месяцев', sumMonths(months.slice(0, 9)), true);
+
+  // Октябрь - Декабрь + 4 квартал + 2 полугодие + Год
+  html += renderRow('Октябрь', months[9]);
+  html += renderRow('Ноябрь', months[10]);
+  html += renderRow('Декабрь', months[11]);
+  html += renderRow('4 квартал', sumMonths([months[9], months[10], months[11]]), true);
+  html += renderRow('2 полугодие', sumMonths(months.slice(6)), true);
+  html += renderRow(`${year} год`, sumMonths(months), true);
+
+  return html;
+}
+
+function renderMonthForPrint(year, monthIdx){
+  const first = new Date(Date.UTC(year, monthIdx, 1));
+  const last  = new Date(Date.UTC(year, monthIdx + 1, 0));
+  const startDow = (first.getUTCDay() + 6) % 7; // пн=0
+  const daysInMonth = last.getUTCDate();
+  const monthName = first.toLocaleDateString('ru-RU', { month: 'long' });
+
+  let cells = '';
+  for (let i = 0; i < startDow; i++) cells += `<td></td>`;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${year}-${String(monthIdx+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const info = calDays[iso] || { type: 'work' };
+    const cls = info.type === 'holiday' ? 'h' : info.type === 'dayoff' ? 'w' : info.type === 'short' ? 's' : '';
+    const vac = vacations.some(v => v.date_from <= iso && v.date_to >= iso);
+    cells += `<td class="${cls}${vac ? ' v' : ''}">${d}</td>`;
+  }
+  // добить до конца недели
+  const totalCells = startDow + daysInMonth;
+  const tail = (7 - (totalCells % 7)) % 7;
+  for (let i = 0; i < tail; i++) cells += `<td></td>`;
+
+  // разбить на строки по 7
+  const arr = cells.match(/<td[^>]*>.*?<\/td>/g) || [];
+  let rows = '';
+  for (let i = 0; i < arr.length; i += 7) {
+    rows += `<tr>${arr.slice(i, i+7).join('')}</tr>`;
+  }
+
+  return `<div class="cal-month">
+    <div class="cal-month-name">${esc(monthName)}</div>
+    <table>
+      <thead><tr>
+        <th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th>Сб</th><th>Вс</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
+}
+
+// === Экспорт списка отпусков (простая таблица) ===
+function exportVacationsExcel() {
+  const yearVacs = vacations.filter(v =>
+    v.date_from.slice(0,4) <= String(calYear) && v.date_to.slice(0,4) >= String(calYear)
+  );
+  if (!yearVacs.length) { toast('Нет отпусков за ' + calYear + ' год', 'error'); return; }
+
+  const rows = yearVacs.map(v => {
+    const d1 = new Date(v.date_from), d2 = new Date(v.date_to);
+    return {
+      'Сотрудник': v.employee_name || '',
+      'Должность': v.position || '',
+      'Подразделение': v.department || '',
+      'С': fmtDate(v.date_from),
+      'По': fmtDate(v.date_to),
+      'Дней': Math.round((d2 - d1) / 86400000) + 1,
+      'Вид': { annual:'Ежегодный', unpaid:'Без сохр. з/п', sick:'Больничный', study:'Учебный', other:'Другое' }[v.kind] || v.kind,
+      'Примечание': v.note || '',
+    };
+  });
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(rows);
+  // Ширины колонок
+  ws['!cols'] = [
+    { wch: 30 }, { wch: 30 }, { wch: 30 },
+    { wch: 12 }, { wch: 12 }, { wch: 8 }, { wch: 18 }, { wch: 30 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, `Отпуска ${calYear}`);
+  XLSX.writeFile(wb, `Отпуска_${calYear}.xlsx`);
+}
+
+// === Экспорт графика (сетка: сотрудники × месяцы, как в Excel) ===
+function exportScheduleExcel() {
+  const yearVacs = vacations.filter(v =>
+    v.date_from.slice(0,4) <= String(calYear) && v.date_to.slice(0,4) >= String(calYear)
+  );
+  if (!yearVacs.length) { toast('Нет отпусков за ' + calYear + ' год', 'error'); return; }
+
+  // Уникальные сотрудники в порядке появления
+  const empIds = [...new Set(yearVacs.map(v => v.employee_id))];
+  const monthNames = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
+
+  // Заголовок
+  const header = ['Сотрудник', 'Должность', 'Подразделение', 'С', 'По', 'Дней', 'Вид', ...monthNames];
+  const rows = [header];
+
+  for (const empId of empIds) {
+    const empVacs = yearVacs.filter(v => v.employee_id === empId)
+      .sort((a,b) => a.date_from.localeCompare(b.date_from));
+    const emp = empVacs[0];
+
+    empVacs.forEach((v, idx) => {
+      const d1 = new Date(v.date_from), d2 = new Date(v.date_to);
+      const days = Math.round((d2 - d1) / 86400000) + 1;
+      const row = idx === 0
+        ? [emp.employee_name || '', emp.position || '', emp.department || '', fmtDate(v.date_from), fmtDate(v.date_to), days, v.kind]
+        : ['', '', '', fmtDate(v.date_from), fmtDate(v.date_to), days, v.kind];
+
+      // Для каждого месяца — сколько дней отпуска попало в этот месяц
+      for (let m = 0; m < 12; m++) {
+        const mStart = new Date(Date.UTC(calYear, m, 1));
+        const mEnd   = new Date(Date.UTC(calYear, m + 1, 0));
+        const vf = new Date(v.date_from), vt = new Date(v.date_to);
+        const from = vf > mStart ? vf : mStart;
+        const to   = vt < mEnd   ? vt : mEnd;
+        if (from > to) { row.push(''); continue; }
+        const cnt = Math.round((to - from) / 86400000) + 1;
+        row.push(cnt);
+      }
+      rows.push(row);
+    });
+  }
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 28 }, { wch: 28 }, { wch: 28 }, { wch: 12 }, { wch: 12 }, { wch: 6 }, { wch: 12 },
+    ...Array(12).fill({ wch: 6 }),
+  ];
+
+  // Цветные заголовки
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  for (let C = range.s.c; C <= range.e.c; ++C) {
+    const cell = ws[XLSX.utils.encode_cell({ r: 0, c: C })];
+    if (cell) {
+      cell.s = {
+        font: { bold: true, color: { rgb: 'FFFFFFFF' } },
+        fill: { patternType: 'solid', fgColor: { rgb: 'FF2563EB' } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+      };
+    }
+  }
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `График ${calYear}`);
+  XLSX.writeFile(wb, `График_отпусков_${calYear}.xlsx`);
+}
+
+function printCalendar(){
+  const year = calYear;
+  const norms = computeNorm(calDays);
+
+  // 1. Собираем месяцы (используем твою функцию renderMonthForPrint)
+  const monthBlocks = Array.from({length:12}, (_, i) => renderMonthForPrint(year, i));
+  
+  // Группируем по 2 (или по 4, если хочешь по 4 на страницу)
+  const pages = [];
+  for (let i = 0; i < 12; i += 2) {
+    pages.push(`
+      <div class="cal-print-page">
+        <div class="cal-print-grid">
+          ${monthBlocks[i]}
+          ${monthBlocks[i+1] || ''}
+        </div>
+      </div>
+    `);
+  }
+
+  // 2. Сводная таблица (нормы и праздники)
+  const monthNormRows = Array.from({length:12}, (_, i) => {
+    const m = computeMonthNorm(year, i);
+    return `<tr>
+      <td style="text-align:left">${m.name}</td>
+      <td>${m.calendarDays}</td>
+      <td>${m.workDays}</td>
+      <td>${m.weekendDays}</td>
+      <td>${m.hours40}</td>
+      <td>${m.hours36}</td>
+      <td>${m.hours24}</td>
+    </tr>`;
+  }).join('');
+
+  const yearTotals = Array.from({length:12}, (_,i)=>computeMonthNorm(year,i))
+    .reduce((a,m)=>({
+      h40: a.h40 + m.hours40,
+      h36: a.h36 + m.hours36,
+      h24: a.h24 + m.hours24,
+      work: a.work + m.workDays,
+    }), {h40:0,h36:0,h24:0, work:0});
+
+  const holidays = Object.entries(calDays)
+    .filter(([, d]) => d.type === 'holiday')
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, d]) => `<li><b>${fmtDate(date)}</b> — ${esc(d.name || '')}</li>`)
+    .join('');
+
+  const shortDays = Object.entries(calDays)
+    .filter(([, d]) => d.type === 'short')
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, d]) => `<li><b>${fmtDate(date)}</b> — ${esc(d.name || '')}</li>`)
+    .join('');
+
+  const extraOff = Object.entries(calDays)
+    .filter(([date, d]) => d.type === 'dayoff' && d.name)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, d]) => `<li><b>${fmtDate(date)}</b> — ${esc(d.name)}</li>`)
+    .join('');
+
+  pages.push(`
+    <div class="cal-print-page" style="page-break-before: always;">
+      <h1 style="text-align:center; font-size: 20px;">Сводные данные на ${year} год</h1>
+      
+      <h2 style="margin-top:20px">Нормы рабочего времени</h2>
+      <table style="width:100%; border-collapse:collapse; border:1px solid #000; font-size: 10pt;">
+        <thead>
+          <tr style="background:#eee;">
+            <th style="border:1px solid #000; padding:4px;">Месяц</th>
+            <th style="border:1px solid #000; padding:4px;">Календарных</th>
+            <th style="border:1px solid #000; padding:4px;">Рабочих</th>
+            <th style="border:1px solid #000; padding:4px;">Выходных</th>
+            <th style="border:1px solid #000; padding:4px;">40 ч</th>
+            <th style="border:1px solid #000; padding:4px;">36 ч</th>
+            <th style="border:1px solid #000; padding:4px;">24 ч</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${monthNormRows}
+          <tr style="font-weight:bold; background:#f9f9f9;">
+            <td style="border:1px solid #000; padding:4px;">${year} год</td>
+            <td style="border:1px solid #000; padding:4px;">365</td>
+            <td style="border:1px solid #000; padding:4px;">${yearTotals.work}</td>
+            <td style="border:1px solid #000; padding:4px;">${365 - yearTotals.work}</td>
+            <td style="border:1px solid #000; padding:4px;">${yearTotals.h40}</td>
+            <td style="border:1px solid #000; padding:4px;">${yearTotals.h36.toFixed(1)}</td>
+            <td style="border:1px solid #000; padding:4px;">${yearTotals.h24.toFixed(1)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 10mm;">
+        <div>
+          <h3>Праздничные дни</h3>
+          <ul style="padding-left: 20px;">${holidays || '<li>—</li>'}</ul>
+        </div>
+        <div>
+          <h3>Сокращённые дни</h3>
+          <ul style="padding-left: 20px;">${shortDays || '<li>—</li>'}</ul>
+        </div>
+      </div>
+
+      <div style="margin-top: 10mm;">
+        <h3>Дополнительные выходные</h3>
+        <ul style="padding-left: 20px;">${extraOff || '<li>—</li>'}</ul>
+      </div>
+      
+      <p style="margin-top: 20mm; font-size: 10pt; color:#666; text-align:right;">
+        Сформировано: ${new Date().toLocaleString('ru-RU')}<br>
+        Сотрудник: ${esc(session.fullName)}
+      </p>
+    </div>
+  `);
+
+  // 3. Выводим и печатаем
+  $('#printArea').innerHTML = `<div class="cal-print">${pages.join('')}</div>`;
+  
+  // Даем браузеру время отрисовать
+  setTimeout(() => {
+    window.print();
+  }, 300);
+}
+
+async function renderDashboard(){
+  let certs, carriers;
+  try{ certs = await API.certs(); carriers = await API.carriers(); }catch(ex){ toast(ex.message,'error'); return; }
+  // Считаем статистику по типам
+  const byType = {};
+  for(const c of certs){
+    const t = c.type_name || String(c.cert_type);
+    byType[t] ||= {total:0, expiring30:0, expiring60:0, expiring90:0, expired:0};
+    byType[t].total++;
+    if(c.valid_to){
+      const dl = daysBetween(c.valid_to);
+      if(dl < 0) byType[t].expired++;
+      else{
+        if(dl <= 30) byType[t].expiring30++;
+        if(dl <= 60) byType[t].expiring60++;
+        if(dl <= 90) byType[t].expiring90++;
+      }
+    }
+  }
+    // Считаем общую статистику для верхних плашек
+  const totalExpired = Object.values(byType).reduce((s,x)=>s+x.expired,0);
+  const total30 = Object.values(byType).reduce((s,x)=>s+x.expiring30,0);
+
+  const expiringList = certs.filter(c=>{
+    if(!c.valid_to) return false;
+    const dl = daysBetween(c.valid_to.slice(0,10));
+    return dl!=null && dl>=0 && dl<=90;
+  }).sort((a,b)=> new Date(a.valid_to)-new Date(b.valid_to));
+
+  // Формируем карточки с data-filter для клика
+  const cardsHtml = Object.entries(byType).map(([t, s]) => {
+    // Все карточки типов делаем кликабельными, чтобы посмотреть всех
+    const filterAttr = `data-filter-type="${t}"`;
+    const clickStyle = 'cursor:pointer; transition: transform 0.2s;';
+
+    return `
+      <div class="card ${s.expiring30?'warn':s.expired?'danger':''}" ${filterAttr} style="${clickStyle}" onmouseover="this.style.transform='scale(1.02)'" onmouseout="this.style.transform='scale(1)'">
+        <div class="label">${esc(t)}</div>
+        <div class="value">${s.total}</div>
+        <div class="sub">
+          ≤30: ${s.expiring30} · ≤60: ${s.expiring60} · ≤90: ${s.expiring90}<br>
+          истекло: ${s.expired} <br><span style="color:var(--accent); font-size:10px;">(клик для просмотра)</span>
+        </div>
+      </div>`;
+  }).join('');
+
+  $('#content').innerHTML = `
+    <div class="cards">
+      <div class="card"><div class="label">Носителей</div><div class="value">${carriers.length}</div></div>
+      <div class="card"><div class="label">Сертификатов</div><div class="value">${certs.length}</div></div>
+      <div class="card danger" data-filter-expired="true" style="cursor:pointer; transition: transform 0.2s;" onmouseover="this.style.transform='scale(1.02)'" onmouseout="this.style.transform='scale(1)'">
+        <div class="label">Всего истекло</div>
+        <div class="value">${totalExpired}</div>
+        ${totalExpired > 0 ? '<div class="sub">Нажмите для просмотра</div>' : ''}
+      </div>
+      <div class="card warn"><div class="label">Истекает ≤30 дн.</div><div class="value">${total30}</div></div>
+    </div>
+    
+    <h3 style="margin:16px 0 8px">По типам сертификатов</h3>
+    <div class="cards" id="type-cards">
+      ${cardsHtml}
+    </div>
+
+    <h3 style="margin:16px 0 8px">Истекают в ближайшие 90 дней (${expiringList.length})</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>ФИО</th><th>Носитель</th><th>Тип</th><th>Серийник</th>
+        <th>Действует до</th><th>Осталось</th></tr></thead>
+      <tbody>${expiringList.slice(0,100).map(c=>{
+        const dl = daysBetween(c.valid_to);
+        return `<tr>
+          <td>${esc(c.employee||'')}</td>
+          <td>${esc(c.carrier_serial||'')}</td>
+          <td>${esc(c.type_name||'')}</td>
+          <td>${esc(c.serial_number||'')}</td>
+          <td>${fmtDate(c.valid_to)}</td>
+          <td class="${dl<60?'exp-warn':''}">${dl} дн.</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="6" class="empty">Нет</td></tr>'}</tbody>
+    </table></div>`;
+
+  // Обработчик кликов по карточкам
+  $('#content').onclick = (e) => {
+    const card = e.target.closest('.card');
+    if (!card) return;
+    
+    const typeFilter = card.dataset.filterType;
+    const isTotalExpired = card.dataset.filterExpired;
+
+    if (typeFilter) {
+      // Кликнули по конкретному типу (2FA, ЦОД, Админ, Оператор) — показываем ВСЕХ этого типа
+      const filteredList = certs.filter(c => (c.type_name || String(c.cert_type)) === typeFilter);
+      showDashboardDetails(typeFilter, filteredList);
+    } 
+    else if (isTotalExpired) {
+      // Кликнули по "Всего истекло" — показываем ТОЛЬКО истекших
+      const filteredList = certs.filter(c => {
+        if(!c.valid_to) return false;
+        return daysBetween(c.valid_to) < 0;
+      });
+      showDashboardDetails('Истекшие', filteredList);
+    }
+  };
+}
+
+let calYear = 2027;
+let calDays = {};      // { '2027-01-01': {type, name} }
+let vacations = [];    // [{id, employee_id, date_from, date_to, ...}]
+
+async function renderCalendar(){
+  $('#content').innerHTML = `<div class="empty">Загрузка…</div>`;
+  try {
+    const [days, vacs, years] = await Promise.all([
+      API.calendar(calYear),
+      API.vacations({ year: calYear }),
+      API.calendarYears(),
+    ]);
+    calDays = Object.fromEntries(days.map(d => [d.date, d]));
+    vacations = vacs;
+
+        // Если года нет в БД — предложить залить
+    if (!days.length) {
+      $('#content').innerHTML = `
+        <div class="empty" style="padding:40px;text-align:center">
+          <p>Календарь на <b>${calYear}</b> не загружен.</p>
+          ${can('admin') 
+            ? `<button class="btn primary" id="seedBtn" style="margin-top:12px">🔄 Сгенерировать базовый календарь на ${calYear}</button>
+               <p style="font-size:12px;color:var(--muted);margin-top:8px">Будут созданы все дни года: пн–пт — рабочие, сб–вс — выходные.<br>
+               Праздники и сокращённые дни можно поправить вручную после генерации.</p>`
+            : `<p style="color:var(--muted)">Обратитесь к администратору для загрузки календаря.</p>`}
+        </div>`;
+      
+      if ($('#seedBtn')) {
+        $('#seedBtn').onclick = async () => {
+          try {
+            $('#seedBtn').disabled = true;
+            $('#seedBtn').textContent = 'Генерация...';
+            const r = await API.seedCalendar(calYear);
+            toast(`Создано ${r.count} дней на ${calYear}`, 'ok');
+            renderCalendar();
+          } catch(ex) { 
+            toast(ex.message, 'error'); 
+            $('#seedBtn').disabled = false;
+            $('#seedBtn').textContent = `🔄 Сгенерировать базовый календарь на ${calYear}`;
+          }
+        };
+      }
+      return;
+    }
+
+    // Селектор года
+    const yearOpts = years.length ? years : [calYear];
+    if (!yearOpts.includes(calYear)) yearOpts.push(calYear);
+
+    // Карточки норм
+    const norms = computeNorm(calDays);
+
+    // 12 месяцев (используем renderMonth, который мы написали)
+    const monthsHtml = Array.from({length:12}, (_, i) => renderMonth(calYear, i)).join('');
+
+    $('#content').innerHTML = `
+      <div class="toolbar">
+        <div style="display:flex; gap:4px; align-items:center;">
+          <select id="cal_year">
+            ${[...new Set(yearOpts)].sort((a,b)=>b-a).map(y =>
+              `<option ${y===calYear?'selected':''}>${y}</option>`).join('')}
+          </select>
+          ${can('admin') ? `<button class="btn sm" id="cal_addYear" title="Добавить год">➕</button>` : ''}
+        </div>
+        <span class="spacer"></span>
+        ${can('admin,operator') ? `<button class="btn primary" id="cal_addVac">➕ Отпуск</button>` : ''}
+        <button class="btn" id="cal_norms">📊 Нормы</button>
+        <button class="btn" id="cal_export_vac" style="background:#16a34a;color:#fff;border:none">📊 Отпуска (Excel)</button>
+        <button class="btn" id="cal_export_sched" style="background:#16a34a;color:#fff;border:none">📊 График (Excel)</button>
+        <button class="btn" id="cal_print">🖨 Печать</button>
+        ${can('admin') ? `<button class="btn danger" id="cal_delYear" title="Удалить календарь за ${calYear}">🗑 Удалить год</button>` : ''}
+      </div>
+
+      <div class="cards">
+        <div class="card"><div class="label">Рабочих дней</div><div class="value">${norms.work}</div></div>
+        <div class="card"><div class="label">Выходных</div><div class="value">${norms.off}</div></div>
+        <div class="card"><div class="label">Праздников</div><div class="value">${norms.holiday}</div></div>
+        <div class="card"><div class="label">Сокращённых</div><div class="value">${norms.short}</div></div>
+      </div>
+
+      <div id="monthsGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+        ${monthsHtml}
+      </div>      
+    `;
+
+    // === ОБРАБОТЧИКИ (ВАЖНО: они навешиваются ПОСЛЕ innerHTML) ===
+    if ($('#cal_norms')) $('#cal_norms').onclick = () => openNormsModal(calYear);
+    
+    $('#cal_year').onchange = (e) => {
+      calYear = +e.target.value;
+      renderCalendar();
+    };
+
+    if ($('#cal_addYear')) {
+      $('#cal_addYear').onclick = () => {
+        const y = prompt('Введите год (например, 2028):');
+        if (y && /^\d{4}$/.test(y) && +y >= 2000 && +y <= 2100) {
+          calYear = +y;
+          renderCalendar();
+        } else if (y) {
+          toast('Некорректный год', 'error');
+        }
+      };
+    }
+
+    $('#cal_year').onchange = (e) => { calYear = +e.target.value; renderCalendar(); };
+    
+    if ($('#cal_addVac')) $('#cal_addVac').onclick = () => openVacationModal(null);
+    
+    // Обработчики кнопок Excel
+    if ($('#cal_export_vac')) $('#cal_export_vac').onclick = () => exportVacationsExcel();
+    if ($('#cal_export_sched')) $('#cal_export_sched').onclick = () => exportScheduleExcel();
+    if ($('#cal_print')) $('#cal_print').onclick = () => printCalendar();
+
+    if ($('#cal_delYear')) {
+      $('#cal_delYear').onclick = async () => {
+        if (!confirm(`Удалить календарь за ${calYear} год?\n\nВсе дни и праздники будут удалены. Отпуска сотрудников останутся.`)) return;
+        try {
+          await API.deleteCalendar(calYear);
+          toast('Календарь удалён', 'ok');
+          // После удаления текущего года — переключаемся на предыдущий, если есть
+          const remainingYears = (await API.calendarYears()).filter(y => y !== calYear);
+          if (remainingYears.length) {
+            calYear = Math.max(...remainingYears);
+          }
+          renderCalendar();
+        } catch(ex) { 
+          toast(ex.message, 'error'); 
+        }
+      };
+    }
+
+    // Клик по полосе отпуска или по дню
+    $('#monthsGrid').onclick = (e) => {
+      const bar = e.target.closest('[data-vac-id]');
+      if (bar) {
+        const vac = vacations.find(v => v.id === bar.dataset.vacId);
+        if (vac) { openVacationModal(vac); return; }
+      }
+      const cell = e.target.closest('[data-date]');
+      if (cell) openDayModal(cell.dataset.date);
+    };
+
+  } catch(ex) {
+    console.error('Ошибка renderCalendar:', ex);
+    $('#content').innerHTML = `<div class="empty">${esc(ex.message)}</div>`;
+  }
+}
+
+function computeNorm(days){
+  let work = 0, off = 0, holiday = 0, short = 0;
+  for (const d of Object.values(days)) {
+    if (d.type === 'work' || d.type === 'short') work++;
+    if (d.type === 'short') short++;
+    if (d.type === 'holiday') holiday++;
+    if (d.type === 'dayoff') off++;
+  }
+  return { work, off, holiday, short };
+}
+
+const VAC_COLORS = [
+  '#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed',
+  '#0891b2', '#be185d', '#4d7c0f', '#b45309', '#6d28d9',
+  '#0f766e', '#a21caf', '#b91c1c', '#15803d', '#c2410c',
+  '#1d4ed8', '#9333ea', '#047857', '#9d174d', '#a16207',
+];
+
+function colorForEmployee(employeeId) {
+  const uniqueIds = [...new Set(vacations.map(v => v.employee_id))];
+  const idx = uniqueIds.indexOf(employeeId);
+  const c = VAC_COLORS[(idx >= 0 ? idx : 0) % VAC_COLORS.length];
+  return { border: c, fill: c + '15' }; // 15 = ~8% прозрачности
+}
+
+const BASE_ROW_HEIGHT = 50;  // минимальная высота строки
+const LANE_HEIGHT = 18;      // высота одной дорожки (полосы отпуска)
+
+function renderMonth(year, monthIdx){
+  const first = new Date(Date.UTC(year, monthIdx, 1));
+  const last  = new Date(Date.UTC(year, monthIdx + 1, 0));
+  const monthName = first.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+  const startDow = (first.getUTCDay() + 6) % 7;
+  const daysInMonth = last.getUTCDate();
+  const colW = 100 / 7;
+  const totalCells = startDow + daysInMonth;
+  const totalRows = Math.ceil(totalCells / 7);
+
+  // 1. Сегменты отпусков по неделям
+  const segments = Array.from({ length: totalRows }, () => []);
+  const monthFirst = new Date(Date.UTC(year, monthIdx, 1));
+  const monthLast  = new Date(Date.UTC(year, monthIdx + 1, 0));
+
+  for (const v of vacations) {
+    const vFrom = new Date(v.date_from);
+    const vTo   = new Date(v.date_to);
+    const segFrom = vFrom > monthFirst ? vFrom : monthFirst;
+    const segTo   = vTo   < monthLast  ? vTo   : monthLast;
+    if (segFrom > segTo) continue;
+
+    const segFromDay = segFrom.getUTCDate();
+    const segToDay   = segTo.getUTCDate();
+    const fromDow = (segFrom.getUTCDay() + 6) % 7;
+    const toDow   = (segTo.getUTCDay()   + 6) % 7;
+    const fromRow = Math.floor((startDow + segFromDay - 1) / 7);
+    const toRow   = Math.floor((startDow + segToDay   - 1) / 7);
+
+    for (let w = fromRow; w <= toRow; w++) {
+      segments[w].push({
+        v,
+        fromDow: (w === fromRow ? fromDow : 0),
+        toDow:   (w === toRow   ? toDow   : 6),
+      });
+    }
+  }
+
+  // 2. Раскладка по интервалам
+  const lanesPerWeek = [];
+  const bars = [];
+
+  for (let w = 0; w < totalRows; w++) {
+    const segs = segments[w];
+    if (!segs.length) { lanesPerWeek[w] = 0; continue; }
+
+    const points = new Set([0, 7]);
+    for (const s of segs) { points.add(s.fromDow); points.add(s.toDow + 1); }
+    const pts = [...points].sort((a, b) => a - b);
+
+    let maxLane = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const active = segs.filter(s => s.fromDow <= a && s.toDow >= b - 1);
+      active.forEach((s, idx) => {
+        if (!s._bars) s._bars = [];
+        s._bars.push({ fromDow: a, toDow: b - 1, lane: idx });
+        if (idx > maxLane) maxLane = idx;
+      });
+    }
+
+    lanesPerWeek[w] = maxLane + 1;
+
+    for (const s of segs) {
+      for (const b of s._bars) {
+        bars.push({ v: s.v, week: w, lane: b.lane, fromDow: b.fromDow, toDow: b.toDow });
+      }
+      delete s._bars;
+    }
+  }
+
+  const rowHeights = lanesPerWeek.map(n => n === 0 ? BASE_ROW_HEIGHT : Math.max(BASE_ROW_HEIGHT, n * LANE_HEIGHT + 8));
+  const rowTops = [];
+  let acc = 0;
+  for (let w = 0; w < totalRows; w++) { rowTops[w] = acc; acc += rowHeights[w]; }
+
+  // 3. Сетка дней
+  let cells = '';
+  for (let i = 0; i < startDow; i++) {
+  cells += `<div style="height:${rowHeights[0]}px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;"></div>`;
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${year}-${String(monthIdx+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const info = calDays[iso] || { type: 'work' };
+    const isWeekend = info.type === 'dayoff';
+    const isHoliday = info.type === 'holiday';
+    const isShort   = info.type === 'short';
+    let bg = '';
+    if (isHoliday) bg = '#fee2e2';
+    else if (isWeekend) bg = '#f1f5f9';
+    else if (isShort) bg = '#fef3c7';
+    const rowIdx = Math.floor((startDow + d - 1) / 7);
+    cells += `<div data-date="${iso}" style="height:${rowHeights[rowIdx]}px;background:${bg};cursor:pointer;position:relative;z-index:1;display:flex;align-items:flex-start;justify-content:center;padding-top:2px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;">
+      <span style="font-weight:${isHoliday||isShort?'600':'400'};color:${isHoliday?'#991b1b':isWeekend?'#64748b':'#0f172a'};font-size:11px">${d}</span>
+    </div>`;
+  }
+  const tail = (7 - (totalCells % 7)) % 7;
+  for (let i = 0; i < tail; i++) {
+    cells += `<div style="height:${rowHeights[totalRows-1]}px; border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;"></div>`;
+  }
+
+  // 4. Полосы
+  const vacBars = [];
+  for (const b of bars) {
+    const v = b.v;
+    const color = colorForEmployee(v.employee_id);
+    const leftPct  = b.fromDow * colW;
+    const widthPct = (b.toDow - b.fromDow + 1) * colW;
+    const topPx    = rowTops[b.week] + b.lane * LANE_HEIGHT + 20; // +20 от верха ячейки, чтобы пропустить цифру
+    const heightPx = LANE_HEIGHT - 4;
+    const label = b.fromDow === 0 || b.lane === 0
+      ? v.employee_name.split(' ')[0] + ' ' + (v.employee_name.split(' ')[1]?.[0] || '') + '.'
+      : '';
+
+    vacBars.push(`<div
+      data-vac-id="${v.id}"
+      title="${esc(v.employee_name)} · ${esc(v.kind)} · ${fmtDate(v.date_from)} — ${fmtDate(v.date_to)}"
+      style="
+        position:absolute;
+        left:${leftPct}%;
+        width:${widthPct}%;
+        top:${topPx}px;
+        height:${heightPx}px;
+        background:rgba(255, 255, 255, 0.9); /* Полупрозрачный белый, чтобы не перекрывать сетку */
+        border:2px solid ${color.border};
+        border-radius:4px;
+        pointer-events:auto;
+        z-index:2;
+        display:flex;align-items:center;padding:0 4px;
+        font-size:10px;color:${color.border};font-weight:600;
+        overflow:hidden;white-space:nowrap;box-sizing:border-box;
+      "
+    >${esc(label)}</div>`);
+  }
+
+  // 5. Разметка
+  return `<div class="card" style="padding:8px">
+    <div style="font-weight:600;margin-bottom:8px;text-transform:capitalize;font-size:13px">${esc(monthName)}</div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;font-size:10px;margin-bottom:2px">
+      <div style="text-align:center;color:var(--muted)">Пн</div>
+      <div style="text-align:center;color:var(--muted)">Вт</div>
+      <div style="text-align:center;color:var(--muted)">Ср</div>
+      <div style="text-align:center;color:var(--muted)">Чт</div>
+      <div style="text-align:center;color:var(--muted)">Пт</div>
+      <div style="text-align:center;color:var(--muted)">Сб</div>
+      <div style="text-align:center;color:var(--muted)">Вс</div>
+    </div>
+    <div style="position:relative;display:grid;grid-template-columns:repeat(7,1fr);gap:0; border: 1px solid #e2e8f0; border-right:0; border-bottom:0;">
+      ${cells}
+      ${vacBars.join('')}
+    </div>
+  </div>`;
+}
+
+function openNormsModal(year) {
+  $('#modalTitle').textContent = `Нормы рабочего времени на ${year} год`;
+  
+  // Вызываем функцию генерации, которую мы написали ранее
+  const tableHtml = generateNormTable(year);
+
+  $('#modalBody').innerHTML = `
+    <div class="table-wrap" style="max-height: 70vh; overflow-y: auto;">
+      <table style="width: 100%; border-collapse: collapse; text-align: center; font-size: 13px;">
+        <thead>
+          <tr style="background: #f8fafc;">
+            <th rowspan="2" style="border: 1px solid var(--line); padding: 8px; text-align: left; position: sticky; top: 0; z-index: 10; background: #f8fafc;">Период</th>
+            <th colspan="3" style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 0; z-index: 10; background: #f8fafc;">Количество дней</th>
+            <th colspan="3" style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 0; z-index: 10; background: #f8fafc;">Рабочих часов при неделе</th>
+          </tr>
+          <tr style="background: #f8fafc;">
+            <th style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 37px; z-index: 10; background: #f8fafc;">Календарных</th>
+            <th style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 37px; z-index: 10; background: #f8fafc;">Рабочих</th>
+            <th style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 37px; z-index: 10; background: #f8fafc;">Выходных</th>
+            <th style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 37px; z-index: 10; background: #f8fafc;">40 часов</th>
+            <th style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 37px; z-index: 10; background: #f8fafc;">36 часов</th>
+            <th style="border: 1px solid var(--line); padding: 8px; position: sticky; top: 37px; z-index: 10; background: #f8fafc;">24 часа</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${tableHtml}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  $('#modalFooter').innerHTML = `
+    <button class="btn" onclick="closeModal()">Закрыть</button>
+    <button class="btn primary" onclick="window.print()">🖨 Печать</button>
+  `;
+  
+  $('#backdrop').classList.add('open');
+}
+
+function openDayModal(iso){
+  const info = calDays[iso] || { type: 'work', name: '' };
+  const dayVacs = vacations.filter(v => v.date_from <= iso && v.date_to >= iso);
+  const typeLabels = { work:'Рабочий', holiday:'Праздник', short:'Сокращённый', dayoff:'Выходной' };
+
+  $('#modalTitle').textContent = `День: ${fmtDate(iso)}`;
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label class="full">Тип дня
+        <select id="d_type" ${!can('admin')?'disabled':''}>
+          ${Object.entries(typeLabels).map(([k,v]) =>
+            `<option value="${k}" ${info.type===k?'selected':''}>${v}</option>`).join('')}
+        </select>
+      </label>
+      <label class="full">Название
+        <input id="d_name" value="${esc(info.name||'')}" ${!can('admin')?'disabled':''}>
+      </label>
+    </div>
+    <h4 style="margin:16px 0 8px">Отпуска в этот день (${dayVacs.length})</h4>
+    <div>
+      ${dayVacs.length ? dayVacs.map(v => `
+        <div style="padding:8px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px">
+          <div style="flex:1">
+            <b>${esc(v.employee_name)}</b>
+            <span style="color:var(--muted);font-size:12px">${esc(v.kind)} · ${fmtDate(v.date_from)} — ${fmtDate(v.date_to)}</span>
+          </div>
+          ${can('admin,operator') ? `
+            <button class="btn sm" data-act="editVac" data-id="${v.id}" title="Редактировать">✏️</button>
+            <button class="btn sm danger" data-act="delVac" data-id="${v.id}" title="Удалить">🗑</button>
+          ` : ''}
+        </div>`).join('') : '<div class="empty">Нет</div>'}
+    </div>
+  `;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="d_cancel">Закрыть</button>
+    ${can('admin') ? `<button class="btn primary" id="d_save">Сохранить день</button>` : ''}
+  `;
+  $('#d_cancel').onclick = closeModal;
+  if ($('#d_save')) $('#d_save').onclick = async () => {
+    try {
+      await API.req('PATCH', `/api/calendar/day/${iso}`, {
+        type: $('#d_type').value,
+        name: $('#d_name').value.trim(),
+      });
+      closeModal();
+      toast('Сохранено','ok');
+      renderCalendar();
+    } catch(ex) { toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+  $('#modalBody').onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const vac = vacations.find(v => v.id === id);
+    if (!vac) return;
+
+    if (btn.dataset.act === 'editVac') {
+      closeModal();
+      // Небольшая задержка, чтобы модалка дня закрылась до открытия модалки отпуска
+      setTimeout(() => openVacationModal(vac), 50);
+    }
+    if (btn.dataset.act === 'delVac') {
+      if (!confirm(`Удалить отпуск ${vac.employee_name} (${fmtDate(vac.date_from)} — ${fmtDate(vac.date_to)})?`)) return;
+      try {
+        await API.delVacation(id);
+        closeModal();
+        toast('Удалено','ok');
+        renderCalendar();
+      } catch(ex) { toast(ex.message,'error'); }
+    }
+  };
+
+async function openVacationModal(vac){
+  let emps = [];
+  try { emps = await API.employees(); } catch(e) {}
+  const isEdit = !!vac;
+
+  // Если редактируем — посчитаем, сколько дней в текущем отпуске
+  let initialDays = '';
+  if (vac?.date_from && vac?.date_to) {
+    const d1 = new Date(vac.date_from), d2 = new Date(vac.date_to);
+    initialDays = Math.round((d2 - d1) / 86400000) + 1;
+  }
+
+  $('#modalTitle').textContent = isEdit ? 'Редактировать отпуск' : 'Новый отпуск';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label class="full">Сотрудник
+        <input id="v_emp_search" list="v_emp_list" value="${esc(vac?.employee_name||'')}" autocomplete="off" placeholder="Начните вводить ФИО...">
+        <datalist id="v_emp_list">
+          ${emps.map(e => `<option value="${esc(e.full_name)}" data-id="${e.id}"></option>`).join('')}
+        </datalist>
+      </label>
+      <label>Дата начала
+        <input type="date" id="v_from" value="${vac?.date_from||''}">
+      </label>
+      <label>Кол-во календарных дней
+        <input type="number" id="v_days" min="1" max="365" value="${initialDays}" placeholder="например, 36">
+      </label>
+      <label>Дата окончания (расчёт)
+        <input type="date" id="v_to" value="${vac?.date_to||''}" readonly style="background:#f1f5f9;cursor:not-allowed">
+      </label>
+      <label>Вид
+        <select id="v_kind">
+          <option value="annual" ${vac?.kind==='annual'?'selected':''}>Ежегодный оплачиваемый</option>
+          <option value="unpaid" ${vac?.kind==='unpaid'?'selected':''}>Без сохранения зарплаты</option>
+          <option value="sick" ${vac?.kind==='sick'?'selected':''}>Больничный</option>
+          <option value="study" ${vac?.kind==='study'?'selected':''}>Учебный</option>
+          <option value="other" ${vac?.kind==='other'?'selected':''}>Другое</option>
+        </select>
+      </label>
+      <label class="full">Примечание<textarea id="v_note">${esc(vac?.note||'')}</textarea></label>
+    </div>
+  `;
+
+  // Пересчёт date_to при изменении date_from или days
+  const recalcTo = () => {
+    const from = $('#v_from').value;
+    const days = parseInt($('#v_days').value, 10);
+    if (!from || !days || days < 1) { $('#v_to').value = ''; return; }
+    const d = new Date(from);
+    d.setDate(d.getDate() + days - 1); // «включительно»
+    $('#v_to').value = d.toISOString().slice(0, 10);
+  };
+  $('#v_from').oninput = recalcTo;
+  $('#v_days').oninput = recalcTo;
+
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="v_cancel">Отмена</button>
+    ${isEdit ? `<button class="btn danger" id="v_del">Удалить</button>` : ''}
+    <button class="btn primary" id="v_save">Сохранить</button>
+  `;
+  $('#v_cancel').onclick = closeModal;
+  if ($('#v_del')) $('#v_del').onclick = async () => {
+    if (!confirm('Удалить отпуск?')) return;
+    try { await API.delVacation(vac.id); closeModal(); toast('Удалено','ok'); renderCalendar(); }
+    catch(ex) { toast(ex.message,'error'); }
+  };
+  $('#v_save').onclick = async () => {
+    const fullName = $('#v_emp_search').value.trim();
+    const emp = emps.find(e => e.full_name === fullName);
+    if (!emp) { toast('Выберите сотрудника из списка','error'); return; }
+    const from = $('#v_from').value;
+    const days = parseInt($('#v_days').value, 10);
+    if (!from || !days || days < 1) { toast('Укажите дату начала и количество дней','error'); return; }
+    recalcTo();
+    const rec = {
+      employee_id: emp.id,
+      date_from: from,
+      date_to: $('#v_to').value,
+      kind: $('#v_kind').value,
+      note: $('#v_note').value.trim(),
+    };
+    try {
+      if (isEdit) await API.updVacation(vac.id, rec);
+      else await API.addVacation(rec);
+      closeModal(); toast('Сохранено','ok'); renderCalendar();
+    } catch(ex) { toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+
+function showDashboardDetails(title, list) {
+  $('#modalTitle').textContent = title === 'Истекшие' ? 'Истекшие сертификаты' : `Сертификаты: ${title}`;
+  
+  if (!list.length) {
+    $('#modalBody').innerHTML = `<div class="empty" style="padding:20px; text-align:center;">Нет данных по этому фильтру</div>`;
+  } else {
+    $('#modalBody').innerHTML = `
+      <div class="table-wrap" style="max-height: 60vh; overflow-y: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Сотрудник</th>
+              <th>Носитель</th>
+              <th>Серийник</th>
+              <th>Действует до</th>
+              <th>Остаток</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(c => {
+              const dl = daysBetween(c.valid_to);
+              const leftCls = dl < 0 ? 'exp-red' : (dl < 60 ? 'exp-warn' : '');
+              const leftTxt = dl == null ? '—' : (dl < 0 ? `Истёк ${-dl} дн. назад` : `${dl} дн.`);
+              
+              return `<tr>
+                <td><b>${esc(c.employee || '—')}</b></td>
+                <td>${esc(c.carrier_serial || '—')}</td>
+                <td class="num">${esc(c.serial_number || '—')}</td>
+                <td>${fmtDate(c.valid_to)}</td>
+                <td class="${leftCls}">${leftTxt}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+  
+  $('#modalFooter').innerHTML = `<button class="btn" onclick="closeModal()">Закрыть</button>`;
+  $('#backdrop').classList.add('open');
+}
+
+async function renderTypes(){
+  let list;
+  try{ list = await API.certTypes(); }catch(ex){ toast(ex.message,'error'); return; }
+  $('#content').innerHTML = `
+    <div class="table-wrap"><table>
+      <thead><tr><th>Код</th><th>Имя</th><th>Название</th><th>Срок, лет</th><th>Описание</th><th></th></tr></thead>
+      <tbody>${list.map(t=>`<tr>
+        <td class="num"><b>${t.code}</b></td><td>${esc(t.name)}</td><td>${esc(t.title)}</td>
+        <td class="num">${t.default_valid_years}</td><td>${esc(t.description)}</td>
+        <td><button class="btn sm" data-act="edit" data-id="${t.code}">✏️</button><button class="btn sm danger" data-act="del" data-id="${t.code}">🗑</button></td>
+      </tr>`).join('')}</tbody>
+    </table></div>
+    <p style="color:var(--muted);margin-top:12px;font-size:12px">Код типа соответствует колонке «Вид сертификата» в Excel. Срок по умолчанию используется, когда при создании сертификата не указана дата «Действует до».</p>`;
+  $('#content').onclick = async e=>{
+    const b = e.target.closest('button[data-act]'); if(!b) return;
+    const code = +b.dataset.id; const t = list.find(x=>x.code===code);
+    if(b.dataset.act==='edit') openTypeModal(t);
+    if(b.dataset.act==='del'){
+      if(!confirm(`Удалить тип ${t.name}?`)) return;
+      try{ await API.delCertType(code); await renderTypes(); toast('Тип удален','ok'); }catch(ex){ toast(ex.message,'error'); }
+    }
+  };
+}
+
+// === ГЛАВНАЯ СТРАНИЦА АДМИНКИ ===
+async function renderAdmin(){
+  $('#content').innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
+      <div class="card" style="cursor:pointer" onclick="location.hash='#admin-statuses'">
+        <div class="label">Справочники</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">🏷 Статусы оборудования</div>
+        <div class="sub">В работе, в ремонте, на складе, в мастерской…</div>
+      </div>
+      <div class="card" style="cursor:pointer" onclick="location.hash='#types'">
+        <div class="label">Справочники</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">🏷 Типы сертификатов</div>
+        <div class="sub">2FA, ЦОД, Оператор, Админ…</div>
+      </div>
+      <div class="card" style="cursor:pointer" onclick="location.hash='#users'">
+        <div class="label">Доступ</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">👥 Пользователи</div>
+        <div class="sub">Учётные записи, роли, пароли</div>
+      </div>
+      <div class="card" style="cursor:pointer" onclick="location.hash='#audit'">
+        <div class="label">Безопасность</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">📜 Аудит-лог</div>
+        <div class="sub">История действий</div>
+      </div>
+    </div>
+    <p style="color:var(--muted);margin-top:20px;font-size:12px">
+      Раздел в разработке. Постепенно сюда переедут все справочники и настройки.
+    </p>
+  `;
+}
+
+// === СТРАНИЦА СТАТУСОВ ===
+async function renderAdminStatuses(){
+  let list;
+  try { list = await API.statuses(true); } catch(ex){ toast(ex.message,'error'); return; }
+  
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <button class="btn" onclick="location.hash='#admin'">← Назад</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="stAdd">➕ Добавить статус</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Код</th><th>Название</th><th>Цвет</th><th>Порядок</th><th>Активен</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(s => `
+            <tr>
+              <td><code>${esc(s.code)}</code></td>
+              <td>
+                <span class="badge" style="background:${s.color}20;color:${s.color};border:1px solid ${s.color}40">
+                  ${esc(s.name)}
+                </span>
+              </td>
+              <td><span style="display:inline-block;width:20px;height:20px;background:${s.color};border-radius:4px;vertical-align:middle"></span> <code>${esc(s.color)}</code></td>
+              <td class="num">${s.sort_order}</td>
+              <td>${s.is_active ? '✅' : '⛔'}</td>
+              <td>
+                <button class="btn sm" data-act="edit" data-id="${s.code}">✏️</button>
+                <button class="btn sm danger" data-act="del" data-id="${s.code}">🗑</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  $('#stAdd').onclick = () => openStatusModal(null);
+
+  $('#content').onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const code = btn.dataset.id;
+    const st = list.find(x => x.code === code);
+    if (!st) return;
+    if (btn.dataset.act === 'edit') openStatusModal(st);
+    if (btn.dataset.act === 'del') {
+      if (!confirm(`Удалить статус «${st.name}»?`)) return;
+      try { await API.delStatus(code); await renderAdminStatuses(); toast('Удалено','ok'); }
+      catch(ex){ toast(ex.message,'error'); }
+    }
+  };
+}
+
+let editStatusCode = null;
+function openStatusModal(st){
+  editStatusCode = st ? st.code : null;
+  $('#modalTitle').textContent = st ? 'Редактировать статус' : 'Новый статус';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Код (латиница, напр. <code>workshop</code>)
+        <input id="s_code" value="${esc(st?.code || '')}" ${st ? 'disabled' : ''} placeholder="например, workshop">
+      </label>
+      <label>Название
+        <input id="s_name" value="${esc(st?.name || '')}" placeholder="например, В мастерской">
+      </label>
+      <label>Цвет
+        <input id="s_color" type="color" value="${st?.color || '#64748b'}" style="height:40px">
+      </label>
+      <label>Порядок
+        <input id="s_sort" type="number" value="${st?.sort_order ?? 10}">
+      </label>
+      ${st ? `
+        <label class="check full">
+          <input type="checkbox" id="s_active" ${st.is_active ? 'checked' : ''}> Активен
+        </label>
+      ` : ''}
+    </div>
+  `;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="s_cancel">Отмена</button>
+    <button class="btn primary" id="s_save">Сохранить</button>
+  `;
+  $('#s_cancel').onclick = closeModal;
+  $('#s_save').onclick = async () => {
+    const rec = {
+      code: $('#s_code').value.trim(),
+      name: $('#s_name').value.trim(),
+      color: $('#s_color').value,
+      sort_order: +$('#s_sort').value,
+      is_active: $('#s_active')?.checked,
+    };
+    if (!rec.code || !rec.name) { toast('Укажите код и название','error'); return; }
+    try {
+      if (editStatusCode) await API.updStatus(editStatusCode, rec);
+      else await API.addStatus(rec);
+      closeModal(); await renderAdminStatuses(); toast('Сохранено','ok');
+    } catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+
+let editTypeCode = null;
+function openTypeModal(t){
+  editTypeCode = t ? t.code : null;
+  $('#modalTitle').textContent = t ? 'Редактировать тип' : 'Новый тип';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Код (число)<input type="number" id="t_code" value="${t?.code||''}" ${t?'disabled':''}></label>
+      <label>Имя (короткое)<input id="t_name" value="${esc(t?.name)}"></label>
+      <label>Название (полное)<input id="t_title" value="${esc(t?.title)}"></label>
+      <label>Срок действия (лет)<input type="number" id="t_years" value="${t?.default_valid_years||2}"></label>
+      <label class="full">Описание<textarea id="t_desc" rows="2">${esc(t?.description)}</textarea></label>
+    </div>`;
+  $('#modalFooter').innerHTML = `<button class="btn" id="tCancel">Отмена</button><button class="btn primary" id="tSave">Сохранить</button>`;
+  $('#tCancel').onclick = closeModal;
+  $('#tSave').onclick = async ()=>{
+    const rec = { code: +$('#t_code').value, name: $('#t_name').value.trim(), title: $('#t_title').value.trim(), default_valid_years: +$('#t_years').value, description: $('#t_desc').value.trim() };
+    if(!rec.code || !rec.name || !rec.title){ toast('Заполните код, имя и название','error'); return; }
+    try{
+      if(editTypeCode) await API.updCertType(editTypeCode, rec); else await API.addCertType(rec);
+      closeModal(); await renderTypes(); toast('Сохранено','ok');
+    }catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+
+let assetsList = [];
+let assetsViewMode = 'flat';
+let openArms = new Set();
+let assetSortKey = 'model';
+let assetSortDesc = false;
+let globalAssetTypes = [];
+let globalStatuses = [];
+
+// ГЛОБАЛЬНАЯ функция для загрузки и отрисовки таблицы
+window.loadAssetsTable = async () => {
+  const q = document.getElementById('as_q')?.value || '';
+  const type = document.getElementById('as_type')?.value || '';
+  const status = document.getElementById('as_status')?.value || '';
+  
+  try {
+    // Запрашиваем все данные, кроме поиска
+    const raw = await API.assets({ type, status });
+    
+    // Фильтруем локально по поисковой строке
+    const searchLower = q.toLowerCase().trim();
+    if (searchLower) {
+      assetsList = raw.filter(a => {
+        const text = `${a.model} ${a.inv_number} ${a.serial_number} ${a.arm_name} ${a.location}`.toLowerCase();
+        return text.includes(searchLower);
+      });
+    } else {
+      assetsList = raw;
+    }
+    
+    // Сортировка
+    if (assetsList && assetsList.length > 0) {
+      assetsList.sort((a, b) => {
+        let va = a[assetSortKey] || '';
+        let vb = b[assetSortKey] || '';
+        if (typeof va === 'string' && typeof vb === 'string') {
+          return assetSortDesc ? vb.localeCompare(va, 'ru') : va.localeCompare(vb, 'ru');
+        }
+        return assetSortDesc ? (vb > va ? 1 : -1) : (va > vb ? 1 : -1);
+      });
+    }
+
+    const tb = document.getElementById('as_tbody');
+    if (!tb) return;
+
+    if (!assetsList || assetsList.length === 0) {
+      tb.innerHTML = `<tr><td colspan="8" class="empty">Нет оборудования</td></tr>`;
+    } else {
+      // ... (дальше идет код отрисовки, который у тебя уже есть, не трогай его)
+      if (assetsViewMode === 'grouped') {
+        // ГРУППИРОВКА ПО АРМ
+        const groups = {};
+        assetsList.forEach(a => {
+          const key = a.arm_name || 'Без АРМ (Склад / Ремонт)';
+          if (!groups[key]) groups[key] = [];
+          groups[key].push(a);
+        });
+
+        let html = '';
+        for (const [arm, items] of Object.entries(groups)) {
+          const isOpen = openArms.has(arm);
+          const first = items[0];
+          const locText = first.location ? esc(first.location) : '—';
+          const arrow = isOpen ? '▼' : '▶';
+          
+          html += `<tr class="group-header" style="background:#f8fafc; border-top: 2px solid var(--line); cursor: pointer;" onclick="event.stopPropagation(); toggleArm('${esc(arm)}')">
+            <td></td>
+            <td colspan="2"><b>${arrow} 🖥️ ${esc(arm)}</b></td>
+            <td colspan="3"><b>${locText}</b></td>
+            <td colspan="2" style="text-align:right; color:var(--muted); font-size:12px;">Техники: ${items.length}</td>
+            <td></td>
+          </tr>`;
+
+          if (isOpen) {
+            html += items.map(a => {
+              const st = globalStatuses.find(s => s.code === a.status);
+              let stBadge = st
+                ? `<span class="badge" style="background:${st.color}20;color:${st.color};border:1px solid ${st.color}40">${esc(st.name)}</span>`
+                : `<span class="badge">${esc(a.status)}</span>`;
+              
+              return `<tr style="background:#fff;">
+                <td><input type="checkbox" class="as-checkbox" data-id="${a.id}"></td>
+                <td style="padding-left:20px; color:var(--muted);">└ ${esc(a.type_code)}</td>
+                <td>${esc(a.model)}</td>
+                <td class="num">${esc(a.inv_number || '—')}</td>
+                <td class="num">${esc(a.serial_number || '—')}</td>
+                <td>${esc(a.arm_name)}</td>
+                <td>${esc(a.location || '—')}</td>
+                <td>${stBadge}</td>                
+                <td>
+                  ${can('admin,operator') ? `
+                    <button class="btn sm" data-act="edit" data-id="${a.id}">✏️</button>
+                    <button class="btn sm danger" data-act="del" data-id="${a.id}">🗑</button>
+                  ` : ''}
+                </td>
+              </tr>`;
+            }).join('');
+          }
+        }
+        tb.innerHTML = html;
+      } else {
+        // ПЛОСКИЙ ВИД
+        tb.innerHTML = assetsList.map(a => {
+          const st = globalStatuses.find(s => s.code === a.status);
+          let stBadge = st
+            ? `<span class="badge" style="background:${st.color}20;color:${st.color};border:1px solid ${st.color}40">${esc(st.name)}</span>`
+            : `<span class="badge">${esc(a.status)}</span>`;
+          
+          let rowStyle = '';
+          if (a.status === 'written_off') {
+            rowStyle = 'text-decoration: line-through; color: #999;';
+          }
+
+          return `<tr style="${rowStyle}">
+            <td><input type="checkbox" class="as-checkbox" data-id="${a.id}"></td>
+            <td><b>${esc(a.type_code)}</b></td>
+            <td>${esc(a.model)}</td>
+            <td class="num">${esc(a.inv_number || '—')}</td>
+            <td class="num">${esc(a.serial_number || '—')}</td>
+            <td>${esc(a.arm_name || '—')}</td>
+            <td>${esc(a.location || '—')} ${a.employee_name ? `<br><small>${esc(a.employee_name)}</small>` : ''}</td>
+            <td>${stBadge}</td>
+            <td>
+              ${can('admin,operator') ? `
+                <button class="btn sm" data-act="edit" data-id="${a.id}">✏️</button>
+                <button class="btn sm danger" data-act="del" data-id="${a.id}">🗑</button>
+              ` : ''}
+            </td>
+          </tr>`;
+        }).join('');
+      }
+    }
+    document.getElementById('as_stat').textContent = `Всего: ${assetsList.length}`;
+  } catch(ex) { toast(ex.message, 'error'); }
+};
+
+window.toggleArm = function(armName) {
+  if (openArms.has(armName)) openArms.delete(armName);
+  else openArms.add(armName);
+  window.loadAssetsTable();
+};
+
+async function renderAssets() {
+  let types = [], statuses = [];
+  try { 
+    [types, statuses] = await Promise.all([API.assetTypes(), API.statuses()]);
+    globalAssetTypes = types;
+    globalStatuses = statuses; // <-- обязательно
+  } catch(e) { console.error('Ошибка загрузки типов/статусов:', e); }
+  
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <input id="as_q" placeholder="Поиск: модель, инв.№, серийник, АРМ…">
+      <select id="as_type">
+        <option value="">Все типы</option>
+        ${types.map(t => `<option value="${t.code}">${t.name}</option>`).join('')}
+      </select>
+      <select id="as_status">
+        <option value="">Все статусы</option>
+        ${statuses.map(s => `<option value="${s.code}">${esc(s.name)}</option>`).join('')}
+      </select>
+      <label class="chk">
+        <input type="checkbox" id="as_group" ${assetsViewMode === 'grouped' ? 'checked' : ''}> 
+        Свернуть по АРМ
+      </label>
+      <span class="spacer"></span>
+      ${can('admin,operator') ? `<button class="btn primary" id="as_add">➕ Добавить</button>` : ''}
+      <button class="btn" id="as_print_qr">🖨 Наклейки</button>
+      <span id="as_stat" style="color:var(--muted); margin-left: 10px;"></span>
+    </div>
+    <div class="table-wrap" style="max-height: calc(100vh - 180px); overflow-y: auto;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 30px;"><input type="checkbox" id="as_check_all"></th>
+            <th data-key="type_code" style="cursor:pointer;">Тип</th>
+            <th data-key="model" style="cursor:pointer;">Модель</th>
+            <th data-key="inv_number" style="cursor:pointer;">Инв. №</th>
+            <th data-key="serial_number" style="cursor:pointer;">Серийник</th>
+            <th data-key="arm_name" style="cursor:pointer;">АРМ</th>
+            <th data-key="location" style="cursor:pointer;">Место / Сотрудник</th>
+            <th data-key="status" style="cursor:pointer;">Статус</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="as_tbody"></tbody>
+      </table>
+    </div>
+  `;
+
+  $('#as_q').oninput = debounce(window.loadAssetsTable, 300);
+  $('#as_type').onchange = window.loadAssetsTable;
+  $('#as_status').onchange = window.loadAssetsTable;
+
+  $('#as_group').onchange = (e) => {
+    assetsViewMode = e.target.checked ? 'grouped' : 'flat';
+    window.loadAssetsTable();
+  };
+
+  if($('#as_add')) {
+    $('#as_add').onclick = () => openAssetModal(null, types);
+  };
+  if($('#as_print_qr')) {
+    $('#as_print_qr').onclick = printQRLabels;
+  };
+  $$('th[data-key]').forEach(th => {
+    th.onclick = () => {
+      const key = th.dataset.key;
+      if (assetSortKey === key) assetSortDesc = !assetSortDesc;
+      else { assetSortKey = key; assetSortDesc = false; }
+      window.loadAssetsTable();
+    };
+    // Выбрать все
+    $('#as_check_all').onchange = (e) => {
+      const isChecked = e.target.checked;
+      document.querySelectorAll('.as-checkbox').forEach(cb => {
+        cb.checked = isChecked;
+      });
+    };
+  });
+
+  $('#as_tbody').onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    
+    if (btn.dataset.act === 'edit') {
+      const item = assetsList.find(x => x.id === id);
+      if (item) openAssetModal(item, types);
+    }
+    if (btn.dataset.act === 'del') {
+      if (confirm('Удалить оборудование?')) {
+        try {
+          await API.delAsset(id);
+          window.loadAssetsTable();
+          toast('Удалено', 'ok');
+        } catch(ex) { toast(ex.message, 'error'); }
+      }
+    }
+  };
+
+  window.loadAssetsTable();
+}
+
+async function openAssetModal(item, types) {  
+  const isEdit = !!item;
+  $('#modalTitle').textContent = isEdit ? 'Редактировать оборудование' : 'Новое оборудование';
+  
+  // 1. Загружаем сотрудников
+  let employees = [];
+  try { employees = await API.employees(); } catch(e) {}
+
+  // 1.5. Загружаем статусы
+  let statuses = [];
+  try { statuses = await API.statuses(); } catch(e) {}
+
+  // 2. Загружаем историю, если это редактирование
+  let historyHtml = '';
+  if (isEdit && item) {
+    try {
+      const history = await API.assetHistory(item.id);
+      if (history && history.length > 0) {
+        historyHtml = `
+          <div style="margin-top: 20px; border-top: 1px solid var(--line); padding-top: 10px;">
+            <h4 style="margin: 0 0 10px 0; font-size: 14px; color: var(--accent);">📜 История перемещений</h4>
+            <div style="max-height: 150px; overflow-y: auto; font-size: 12px; background: #f8fafc; padding: 10px; border-radius: 8px;">
+              ${history.map(h => `
+                <div style="padding: 6px 0; border-bottom: 1px dashed #ddd;">
+                  <span style="color:var(--muted); font-size: 11px;">${new Date(h.created_at).toLocaleString('ru-RU')}</span><br>
+                  <b>${h.action === 'created' ? '➕ Создано' : '🔄 Изменено'}</b>: 
+                  ${esc(h.comment || '')}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+         historyHtml = `<div style="margin-top: 20px; font-size: 12px; color: #999;">История пуста.</div>`;
+      }
+    } catch(e) { console.error('Ошибка истории:', e); }
+  }
+
+  // 3. Формируем HTML модалки
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Тип
+        <select id="m_type">
+          ${types.map(t => `<option value="${t.code}" ${item?.type_code === t.code ? 'selected' : ''}>${t.name}</option>`).join('')}
+        </select>
+      </label>
+      <label>Модель<input id="m_model" value="${esc(item?.model)}" required></label>
+      <label>Инв. №<input id="m_inv" value="${esc(item?.inv_number)}"></label>
+      <label>Серийный номер<input id="m_serial" value="${esc(item?.serial_number)}"></label>
+      <label>АРМ<input id="m_arm" value="${esc(item?.arm_name)}"></label>
+      <label>Сотрудник
+        <input id="m_employee_search" list="emp_list_assets" placeholder="Начните вводить ФИО..." value="${esc(item?.employee_name || '')}" autocomplete="off">
+        <datalist id="emp_list_assets">
+          ${employees.map(e => `<option value="${esc(e.full_name)}"></option>`).join('')}
+        </datalist>
+      </label>
+      <label>Место (кабинет)<input id="m_loc" value="${esc(item?.location)}"></label>
+      <label>Статус
+        <select id="m_status">
+          ${(await API.statuses()).map(s => `
+            <option value="${s.code}" ${item?.status === s.code ? 'selected' : ''}>${esc(s.name)}</option>
+          `).join('')}
+        </select>
+      </label>
+      <label class="full">Примечание<textarea id="m_note">${esc(item?.note)}</textarea></label>
+    </div>
+    ${historyHtml}
+  `;
+
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="m_cancel">Отмена</button>
+    <button class="btn primary" id="m_save">Сохранить</button>
+  `;
+
+  $('#m_cancel').onclick = closeModal;
+  $('#m_save').onclick = async () => {
+    const empName = $('#m_employee_search').value.trim();
+    let employeeId = null;
+    const emp = employees.find(e => e.full_name === empName);
+    if (emp) employeeId = emp.id;
+
+    const rec = {
+      type_code: $('#m_type').value,
+      model: $('#m_model').value.trim(),
+      inv_number: $('#m_inv').value.trim() || null,
+      serial_number: $('#m_serial').value.trim() || null,
+      arm_name: $('#m_arm').value.trim() || null,
+      location: $('#m_loc').value.trim() || null,
+      status: $('#m_status').value,
+      note: $('#m_note').value.trim() || null,
+      employee_id: employeeId
+    };
+    
+    if (!rec.model) { toast('Укажите модель', 'error'); return; }
+    
+    try {
+      if (isEdit) await API.updAsset(item.id, rec);
+      else await API.addAsset(rec);
+      
+      closeModal();
+      toast('Сохранено', 'ok');
+      window.loadAssetsTable();
+    } catch(ex) { toast(ex.message, 'error'); }
+  };
+
+  $('#backdrop').classList.add('open');
+}
+
+async function renderUsers(){
+  let users;
+  try{ users = (await API.users()).map(normUser); }catch(ex){ toast(ex.message,'error'); return; }
+  $('#content').innerHTML = `
+    <div class="table-wrap"><table>
+      <thead><tr><th>Логин</th><th>ФИО</th><th>Роль</th><th>Активен</th><th>Создан</th><th>Последний вход</th><th></th></tr></thead>
+      <tbody>${users.map(u=>`<tr>
+        <td><b>${esc(u.login)}</b></td><td>${esc(u.fullName)}</td><td>${esc(u.role)}</td><td>${u.active?'✅':'⛔'}</td>
+        <td>${fmtDate(u.created)}</td><td>${u.lastLogin?new Date(u.lastLogin).toLocaleString('ru-RU'):'—'}</td>
+        <td>
+          <button class="btn sm" data-act="edit" data-id="${u.id}">✏️</button>
+          <button class="btn sm" data-act="reset" data-id="${u.id}">🔑</button>
+          <button class="btn sm" data-act="toggle" data-id="${u.id}" ${u.id===session.id?'disabled':''}>${u.active?'⛔':'✅'}</button>
+          <button class="btn sm danger" data-act="del" data-id="${u.id}" ${u.id===session.id?'disabled':''}>🗑</button>
+        </td></tr>`).join('')}</tbody>
+    </table></div>`;
+  $('#content').onclick = async e=>{
+    const b = e.target.closest('button[data-act]'); if(!b) return;
+    const id = b.dataset.id; const u = users.find(x=>x.id===id); if(!u) return;
+    if(b.dataset.act==='edit') openUserModal(u);
+    if(b.dataset.act==='reset'){ const np = prompt(`Новый пароль для ${u.login} (≥6):`); if(!np) return; try{ await API.updUser(id,{password:np}); toast('Пароль сброшен','ok'); }catch(ex){ toast(ex.message,'error'); } }
+    if(b.dataset.act==='toggle'){ try{ await API.updUser(id,{active:!u.active}); await renderUsers(); }catch(ex){ toast(ex.message,'error'); } }
+    if(b.dataset.act==='del'){ if(!confirm(`Удалить ${u.login}?`)) return; try{ await API.delUser(id); await renderUsers(); toast('Удалён','ok'); }catch(ex){ toast(ex.message,'error'); } }
+  };
+}
+
+let editUserId = null;
+function openUserModal(u){
+  editUserId = u?u.id:null;
+  $('#modalTitle').textContent = u?'Пользователь':'Новый пользователь';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Логин<input id="u_login" value="${esc(u?.login)}" ${u?'disabled':''}></label>
+      <label>ФИО<input id="u_fullName" value="${esc(u?.fullName)}"></label>
+      <label>Роль<select id="u_role">${['admin','operator','auditor'].map(r=>`<option ${u?.role===r?'selected':''}>${r}</option>`).join('')}</select></label>
+      <label>${u?'Новый пароль (пусто — не менять)':'Пароль'}</label>
+      <input id="u_password" type="password" style="grid-column:1/-1" placeholder="≥6 символов">
+    </div>`;
+  $('#modalFooter').innerHTML = `<button class="btn" id="muCancel">Отмена</button><button class="btn primary" id="muSave">Сохранить</button>`;
+  $('#muCancel').onclick = closeModal;
+  $('#muSave').onclick = async ()=>{
+    try{
+      const login = $('#u_login').value.trim(), fullName = $('#u_fullName').value.trim(), role = $('#u_role').value, password = $('#u_password').value;
+      if(editUserId){ const patch = {fullName, role}; if(password) patch.password = password; await API.updUser(editUserId, patch); }
+      else { if(!login) throw new Error('Укажите логин'); await API.addUser({login, fullName, role, password}); }
+      closeModal(); await renderUsers(); toast('Сохранено','ok');
+    }catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+
+async function renderAudit(){
+  let items;
+  try{ items = await API.audit(); }catch(ex){ toast(ex.message,'error'); return; }
+  $('#content').innerHTML = `<div class="table-wrap"><div>${items.length? items.map(a=>`<div class="log-item"><span class="time">${new Date(a.ts).toLocaleString('ru-RU')}</span><span class="who">${esc(a.user_name||'—')}</span><span class="what"><b>${esc(a.action)}</b> · ${esc(a.entity)}${a.entity_id?`<code style="font-size:11px">${esc(a.entity_id)}</code>`:''}${a.details?`<details><summary>детали</summary><pre>${esc(JSON.stringify(a.details,null,2))}</pre></details>`:''}</span></div>`).join('') : '<div class="empty">Пока пусто</div>'}</div></div>`;
+}
+
+async function renderProfile(){
+  const me = session;
+  $('#content').innerHTML = `
+    <div class="card" style="max-width:520px">
+      <div class="label">Логин</div><div style="font-size:16px;font-weight:600">${esc(me.login)}</div>
+      <div class="label" style="margin-top:12px">ФИО</div><div>${esc(me.fullName)}</div>
+      <div class="label" style="margin-top:12px">Роль</div><div>${esc(me.role)}</div>
+      <hr style="margin:20px 0;border:0;border-top:1px solid var(--line)">
+      <h3 style="margin:0 0 12px">Смена пароля</h3>
+      <label style="display:block;margin-bottom:8px;font-size:12px;color:var(--muted)">Текущий пароль<input id="p_old" type="password" style="width:100%;padding:8px;margin-top:4px;border:1px solid var(--line);border-radius:8px"></label>
+      <label style="display:block;margin-bottom:8px;font-size:12px;color:var(--muted)">Новый пароль<input id="p_new" type="password" style="width:100%;padding:8px;margin-top:4px;border:1px solid var(--line);border-radius:8px"></label>
+      <label style="display:block;margin-bottom:12px;font-size:12px;color:var(--muted)">Повторите<input id="p_new2" type="password" style="width:100%;padding:8px;margin-top:4px;border:1px solid var(--line);border-radius:8px"></label>
+      <button class="btn primary" id="p_save">Изменить пароль</button>
+    </div>`;
+  $('#p_save').onclick = async ()=>{
+    const oldP = $('#p_old').value, np = $('#p_new').value, np2 = $('#p_new2').value;
+    if(np!==np2){ toast('Пароли не совпадают','error'); return; }
+    try{ await API.changePassword(oldP, np); toast('Пароль изменён','ok'); $('#p_old').value=$('#p_new').value=$('#p_new2').value=''; }
+    catch(ex){ toast(ex.message,'error'); }
+  };
+}
+let editEmpId = null;
+
+function openEmployeeModal(emp) {
+  editEmpId = emp ? emp.id : null;
+  $('#modalTitle').textContent = emp ? 'Редактировать сотрудника' : 'Новый сотрудник';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label class="full">ФИО сотрудника<input id="e_name" value="${esc(emp?.full_name)}" required></label>
+      <label>Должность<input id="e_pos" value="${esc(emp?.position)}"></label>
+      <label>Подразделение<input id="e_dept" value="${esc(emp?.department)}"></label>
+    </div>`;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="eCancel">Отмена</button>
+    <button class="btn primary" id="eSave">Сохранить</button>`;
+  
+  $('#eCancel').onclick = closeModal;
+  $('#eSave').onclick = async () => {
+    const rec = {
+      full_name: $('#e_name').value.trim(),
+      position: $('#e_pos').value.trim(),
+      department: $('#e_dept').value.trim()
+    };
+    if(!rec.full_name) { toast('Укажите ФИО', 'error'); return; }
+    try {
+      if(editEmpId) await API.updEmployee(editEmpId, rec);
+      else await API.addEmployee(rec);
+      closeModal(); await renderEmployees(); toast('Сохранено', 'ok');
+    } catch(ex) { toast(ex.message, 'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+
+async function renderEmployees(){
+  let list;
+  try { list = await API.employees(); } catch(ex) { toast(ex.message, 'error'); return; }
+  
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <input id="emp_q" placeholder="Поиск по ФИО...">
+      <span class="spacer"></span>
+      <button class="btn primary" id="btnAddEmp">➕ Добавить</button>
+      <label class="btn" style="cursor:pointer; margin-left:8px;">📥 Импорт CSV
+        <input type="file" id="importEmpFile" accept=".csv" hidden>
+      </label>
+      <button class="btn" id="btnExportEmp">⬇️ Экспорт CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ФИО</th>
+            <th>Должность</th>
+            <th>Подразделение</th>
+            <th>Действия</th>
+          </tr>
+        </thead>
+        <tbody id="emp_tbody">
+          ${list.map(e => `
+            <tr>
+              <td><b>${esc(e.full_name)}</b></td>
+              <td>${esc(e.position || '—')}</td>
+              <td>${esc(e.department || '—')}</td>
+              <td>
+                <button class="btn sm" data-act="edit" data-id="${e.id}">✏️</button>
+                <button class="btn sm danger" data-act="del" data-id="${e.id}">🗑</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  $('#emp_q').oninput = (e) => {
+    const val = e.target.value.toLowerCase();
+    $$('#emp_tbody tr').forEach(tr => {
+      tr.style.display = tr.textContent.toLowerCase().includes(val) ? '' : 'none';
+    });
+  };
+
+  $('#btnAddEmp').onclick = () => openEmployeeModal(null);
+  
+  $('#btnExportEmp').onclick = () => {
+    // ЭКСПОРТ
+    const head = ['ФИО;Должность;Подразделение'];
+    const body = list.map(e => [e.full_name, e.position||'', e.department||''].map(v=>String(v).replace(/;/g,',')).join(';'));
+    const csv = '\uFEFF' + [head, ...body].join('\n');
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `employees_${todayISO()}.csv`;
+    a.click();
+  };
+
+  $('#importEmpFile').onchange = async (e) => {
+    const f = e.target.files[0]; if(!f) return;
+    const reader = new FileReader();
+    reader.onload = async ev => {
+      try {
+        const text = ev.target.result;
+        const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+        const payload = [];
+        
+        // Определяем формат: если в первой строке есть "Отображаемое имя", значит это выгрузка из AD
+        const isAD = lines[0].includes('Отображаемое имя');
+        const isADComma = isAD && lines[0].includes(','); 
+        
+        let startIdx = (isAD || lines[0].toLowerCase().includes('фио')) ? 1 : 0;
+        
+        for(let i = startIdx; i < lines.length; i++) {
+          // Разделяем по точке с запятой (Excel) или запятой (AD)
+          const parts = lines[i].split(isADComma ? ',' : ';');
+          if(parts.length < 2) continue;
+
+          let full_name, position, department;
+
+          if (isADComma) {
+            // Индексы из твоего AD-файла: 
+            // 2 - Отображаемое имя, 3 - Должность, 4 - Отдел, 8 - Статус
+            const status = parts[8] || '';
+            if (status.includes('ОТКЛЮЧЕН')) continue; // Пропускаем уволенных
+            
+            full_name = parts[2]?.trim();
+            position = parts[3]?.trim();
+            department = parts[4]?.trim();
+          } else {
+            // Обычный формат: ФИО;Должность;Отдел
+            full_name = parts[0]?.trim();
+            position = parts[1]?.trim();
+            department = parts[2]?.trim();
+          }
+
+          // Если ФИО пустое, или это служебная учетка (нет запятой в имени), пропускаем
+          if(!full_name || full_name === '') continue;
+          
+          // Исключаем служебные аккаунты сканеров и студий
+          if(full_name.toLowerCase().includes('сканер') || full_name.toLowerCase().includes('студия') || full_name.toLowerCase().includes('обучение')) continue;
+
+          payload.push({ full_name, position, department });
+        }
+        
+        if(!payload.length) throw new Error('Не удалось распознать данные. Проверьте формат файла.');
+        
+        const res = await API.req('POST', '/api/employees/bulk', payload);
+        toast(`Успешно загружено: ${res.added}`, 'ok');
+        await renderEmployees();
+      } catch(ex) { toast('Ошибка импорта: ' + ex.message, 'error'); }
+      e.target.value = '';
+    };
+    reader.readAsText(f, 'UTF-8');
+  };
+
+  $('#emp_tbody').onclick = (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if(!btn) return;
+    const id = btn.dataset.id;
+    const emp = list.find(x => x.id === id);
+    if(btn.dataset.act === 'edit') openEmployeeModal(emp);
+    if(btn.dataset.act === 'del') {
+      if(confirm(`Удалить ${emp.full_name} из базы?`)) {
+        API.delEmployee(id).then(() => renderEmployees());
+      }
+    }
+  };
+}
+function getAsciiType(typeCode) {
+  const map = {
+    'СБ': 'SB',
+    'Монитор': 'MON',
+    'МФУ': 'MFP',
+    'Принтер': 'PRN',
+    'Сканер': 'SCN',
+    'Ноутбук': 'NB',
+    'Сетевое': 'NET',
+    'Прочее': 'OTHER'
+  };
+  return map[typeCode] || 'UNKNOWN';
+}
+async function printQRLabels() {
+  const checkedBoxes = document.querySelectorAll('.as-checkbox:checked');
+  
+  if (checkedBoxes.length === 0) {
+    toast('Выберите хотя бы одно оборудование для печати', 'error');
+    return;
+  }
+
+  const checkedIds = Array.from(checkedBoxes).map(cb => cb.dataset.id);
+  const itemsToPrint = assetsList.filter(a => checkedIds.includes(a.id));
+
+  const printArea = document.getElementById('printArea');
+  printArea.innerHTML = '<div class="qr-grid" id="qr-container"></div>';
+  
+  const container = document.getElementById('qr-container');
+  
+  for (const item of itemsToPrint) {
+    const div = document.createElement('div');
+    div.className = 'qr-label';
+    
+    const qrDiv = document.createElement('div');
+    qrDiv.id = 'qr_' + item.id;
+    
+    const textDiv = document.createElement('div');
+    textDiv.className = 'qr-text';
+    
+    // Очищаем от невидимых символов и приводим к строке
+    const cleanStr = (s) => String(s || '').replace(/[^\x20-\x7EА-Яа-яЁё]/g, '').trim() || '—';
+    const inv = cleanStr(item.inv_number);
+    const sn = cleanStr(item.serial_number);
+    const type = cleanStr(item.type_code);   
+    const qrText = `INV:${inv}|SN:${sn}|TYPE:${getAsciiType(type)}`;
+    
+    new QRCode(qrDiv, {
+      text: qrText,
+      width: 128,
+      height: 128,
+      colorDark : "#000000",
+      colorLight : "#ffffff",
+      correctLevel : QRCode.CorrectLevel.M
+    });
+    
+    textDiv.innerHTML = `
+      <b>${esc(item.model)}</b><br>
+      Инв: ${esc(inv)}<br>
+      S/N: ${esc(sn)}<br>
+      Тип: ${esc(type)}<br>
+      АРМ: ${esc(item.arm_name || '—')}
+    `;
+    
+    div.appendChild(qrDiv);
+    div.appendChild(textDiv);
+    container.appendChild(div);
+  }
+  
+  setTimeout(() => {
+    window.print();
+  }, 500);
+}
+// Функция для разворачивания/сворачивания групп по АРМ
+window.toggleArm = function(armName) {
+  if (openArms.has(armName)) {
+    openArms.delete(armName);
+  } else {
+    openArms.add(armName);
+  }
+  // Вызываем функцию перерисовки таблицы (она должна быть глобальной или доступной)
+  if (typeof loadAssetsTable === 'function') {
+    loadAssetsTable();
+  } else {
+    // Если loadTable локальная, мы принудительно перерисовываем контент
+    const tb = document.getElementById('as_tbody');
+    if (tb) {
+       // Просто триггерим клик по скрытому элементу, чтобы обновить
+       // Но лучше вынести loadTable в глобальную область.
+    }
+  }
+};
+(async function start(){
+  if(await tryAutoLogin()){ showApp(); bootApp(); } else { showLogin(); }
+})();
+</script>
+</body>
+</html>
