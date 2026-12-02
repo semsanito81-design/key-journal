@@ -38,6 +38,17 @@ export default async function(app) {
   // Обновить (admin)
   app.patch('/:id', { preHandler: requireRole('admin') }, async (req, reply) => {
     const { icon, title, body_html, sort_order } = req.body || {};
+    // Сохраняем старую версию в историю
+    const { rows: old } = await q(
+      'SELECT title, body_html FROM help_articles WHERE id=$1', [req.params.id]
+    );
+    if (old[0]) {
+      await q(
+        `INSERT INTO help_history (article_id, title, body_html, changed_by)
+         VALUES ($1, $2, $3, $4)`,
+        [req.params.id, old[0].title, old[0].body_html, req.user.id]
+      );
+    }
     const { rows } = await q(
       `UPDATE help_articles SET
          icon = COALESCE($1, icon),
@@ -63,5 +74,18 @@ export default async function(app) {
              VALUES($1,$2,'help_delete','help_article',$3)`,
             [req.user.id, req.user.fullName, req.params.id]);
     return { ok: true };
+  });
+
+    // История версий статьи (admin)
+  app.get('/:id/history', { preHandler: requireRole('admin') }, async (req) => {
+    const { rows } = await q(
+      `SELECT h.id, h.title, h.body_html, h.changed_at, u.full_name AS changed_by_name
+       FROM help_history h
+       LEFT JOIN users u ON u.id = h.changed_by
+       WHERE h.article_id = $1
+       ORDER BY h.changed_at DESC`,
+      [req.params.id]
+    );
+    return rows;
   });
 }

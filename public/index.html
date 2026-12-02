@@ -309,6 +309,21 @@ details > summary::before {
 }
 details[open] > summary::before { transform: rotate(90deg); }
 
+.markdown-body h1, .markdown-body h2, .markdown-body h3 { margin: 12px 0 8px; font-weight: 600; }
+.markdown-body h1 { font-size: 18px; }
+.markdown-body h2 { font-size: 16px; }
+.markdown-body h3 { font-size: 14px; }
+.markdown-body p { margin: 6px 0; }
+.markdown-body ul, .markdown-body ol { padding-left: 22px; margin: 6px 0; }
+.markdown-body li { margin: 2px 0; }
+.markdown-body code { background:#f1f5f9; padding:2px 6px; border-radius:4px; font-family:Consolas,monospace; font-size:12px; }
+.markdown-body pre { background:#0f172a; color:#e2e8f0; padding:12px 14px; border-radius:8px; overflow-x:auto; font-family:Consolas,monospace; font-size:12px; line-height:1.5; margin:8px 0; }
+.markdown-body pre code { background:transparent; padding:0; color:inherit; }
+.markdown-body blockquote { border-left:3px solid #cbd5e1; padding-left:12px; color:var(--muted); margin:8px 0; }
+.markdown-body table { border-collapse:collapse; margin:8px 0; }
+.markdown-body th, .markdown-body td { border:1px solid var(--line); padding:6px 10px; }
+.markdown-body a { color:var(--accent); }
+
 </style>
 </head>
 <body>
@@ -452,6 +467,8 @@ const API = {
   addHelp:(a)=>API.req('POST','/api/help',a),
   updHelp:(id,a)=>API.req('PATCH','/api/help/'+id,a),
   delHelp:(id)=>API.req('DELETE','/api/help/'+id),
+
+  helpHistory:(id)=>API.req('GET','/api/help/'+id+'/history'),
 };
 
 /* ============================================================
@@ -626,8 +643,9 @@ async function renderAdminHelp(){
               <td><code>${esc(a.slug)}</code></td>
               <td>${a.updated_at ? new Date(a.updated_at).toLocaleString('ru-RU') : '—'}</td>
               <td>
-                <button class="btn sm" data-act="edit" data-id="${a.id}">✏️</button>
-                <button class="btn sm danger" data-act="del" data-id="${a.id}">🗑</button>
+                <button class="btn sm" data-act="edit" data-id="${a.id}" title="Редактировать">✏️</button>
+                <button class="btn sm" data-act="history" data-id="${a.id}" title="История версий">🕰️</button>
+                <button class="btn sm danger" data-act="del" data-id="${a.id}" title="Удалить">🗑</button>
               </td>
             </tr>
           `).join('')}
@@ -645,10 +663,11 @@ async function renderAdminHelp(){
     const a = articles.find(x => x.id === id);
     if (!a) return;
     if (btn.dataset.act === 'edit') openHelpEditor(a);
+    if (btn.dataset.act === 'history') openHelpHistory(a);
     if (btn.dataset.act === 'del') {
       if (!confirm(`Удалить статью «${a.title}»?`)) return;
       try { await API.delHelp(id); await renderAdminHelp(); toast('Удалено','ok'); }
-      catch(ex){ toast(ex.message,'error'); }
+      catch(ex){ toast(ex.message,'error'); }    
     }
   };
 }
@@ -657,26 +676,32 @@ let editHelpId = null;
 function openHelpEditor(article){
   editHelpId = article ? article.id : null;
   $('#modalTitle').textContent = article ? 'Редактировать статью' : 'Новая статья';
+  const slugVal = article?.slug || '';
+  const iconVal = article?.icon || '📄';
+  const titleVal = article?.title || '';
+  const sortVal = article?.sort_order ?? 100;
+  const bodyVal = article?.body_html || '';
+  const slugAttr = article ? 'disabled' : '';
+
   $('#modalBody').innerHTML = `
     <div class="form">
       <label>Slug (латиница, уникальный)
-        <input id="h_slug" value="${esc(article?.slug||'')}" ${article?'disabled':''} placeholder="например, backup">
+        <input id="h_slug" value="${esc(slugVal)}" ${slugAttr} placeholder="например, backup">
       </label>
       <label>Иконка (эмодзи)
-        <input id="h_icon" value="${esc(article?.icon||'📄')}" maxlength="4">
+        <input id="h_icon" value="${esc(iconVal)}" maxlength="4">
       </label>
       <label class="full">Заголовок
-        <input id="h_title" value="${esc(article?.title||'')}" placeholder="например, Бэкап БД">
+        <input id="h_title" value="${esc(titleVal)}" placeholder="например, Бэкап БД">
       </label>
       <label>Порядок
-        <input id="h_sort" type="number" value="${article?.sort_order ?? 100}">
+        <input id="h_sort" type="number" value="${sortVal}">
       </label>
-      <label class="full">Содержимое (HTML)
-        <textarea id="h_body" rows="15" style="font-family:Consolas,monospace;font-size:12px">${esc(article?.body_html||'')}</textarea>
+      <label class="full">Содержимое (Markdown)
+        <textarea id="h_body" rows="15" style="font-family:Consolas,monospace;font-size:12px">${esc(bodyVal)}</textarea>
       </label>
       <p class="full" style="color:var(--muted);font-size:11px;margin:0">
-        Можно использовать HTML: &lt;p&gt;, &lt;b&gt;, &lt;ul&gt;, &lt;pre&gt;, &lt;div style="..."&gt;.
-        Для блоков с кодом — &lt;pre&gt;. Для предупреждений — &lt;div style="background:#fee2e2;..."&gt;.
+        Используйте <b>Markdown</b>: **жирный**, *курсив*, \`код\`, \`\`\`блок кода\`\`\`, списки через «-», ссылки [текст](url).
       </p>
     </div>
   `;
@@ -702,6 +727,58 @@ function openHelpEditor(article){
     } catch(ex){ toast(ex.message,'error'); }
   };
   $('#backdrop').classList.add('open');
+}
+
+async function openHelpHistory(article){
+  let history;
+  try { history = await API.helpHistory(article.id); }
+  catch(ex){ toast(ex.message,'error'); return; }
+
+  $('#modalTitle').textContent = `История: ${article.title}`;
+  
+  if (!history.length) {
+    $('#modalBody').innerHTML = `<div class="empty" style="padding:20px;text-align:center">История пуста (статья ещё не редактировалась)</div>`;
+  } else {
+    $('#modalBody').innerHTML = `
+      <div style="max-height:60vh;overflow-y:auto">
+        ${history.map(h => `
+          <div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <div>
+                <b>${esc(h.title)}</b>
+                <div style="font-size:11px;color:var(--muted)">
+                  ${new Date(h.changed_at).toLocaleString('ru-RU')} · ${esc(h.changed_by_name || '—')}
+                </div>
+              </div>
+              <button class="btn sm" data-restore-id="${h.id}" data-article-id="${article.id}">↩️ Восстановить</button>
+            </div>
+            <details>
+              <summary style="cursor:pointer;font-size:12px;color:var(--muted)">Показать содержимое</summary>
+              <pre style="background:#f8fafc;padding:8px;border-radius:6px;font-size:11px;max-height:200px;overflow:auto">${esc(h.body_html)}</pre>
+            </details>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+  $('#modalBody').querySelectorAll('button[data-restore-id]').forEach(btn => {
+    btn.onclick = () => {
+      const h = history.find(x => x.id === btn.dataset.restoreId);
+      if (h) restoreHelp(article.id, h.id, h.title, h.body_html);
+    };
+  });
+  $('#modalFooter').innerHTML = `<button class="btn" onclick="closeModal()">Закрыть</button>`;
+  $('#backdrop').classList.add('open');
+}
+
+async function restoreHelp(articleId, historyId, title, bodyHtml){
+  if (!confirm('Восстановить эту версию? Текущая будет сохранена в историю.')) return;
+  try {
+    await API.updHelp(articleId, { title, body_html: bodyHtml });
+    closeModal();
+    toast('Версия восстановлена','ok');
+    await renderAdminHelp();
+  } catch(ex){ toast(ex.message,'error'); }
 }
 
 async function renderTopbarActions(){
@@ -3035,27 +3112,51 @@ async function renderHelp(){
       <summary style="padding:14px 18px;cursor:pointer;font-weight:600;font-size:14px;user-select:none;list-style:none;display:flex;align-items:center;gap:8px">
         <span>${esc(a.icon)}</span> <span>${esc(a.title)}</span>
       </summary>
-      <div style="padding:0 18px 18px;font-size:13px;line-height:1.6;color:var(--text)">
-        ${a.body_html}
+      <div style="padding:0 18px 18px;font-size:13px;line-height:1.6;color:var(--text)" class="markdown-body">
+        ${marked.parse(a.body_html || '')}
       </div>
     </details>
   `;
 
   $('#content').innerHTML = `
     <div style="max-width:900px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:8px;flex-wrap:wrap">
         <h2 style="margin:0">📖 Помощь и инструкции</h2>
         ${can('admin') ? `<button class="btn" onclick="location.hash='#admin-help'">✏️ Управление статьями</button>` : ''}
       </div>
-      <p style="color:var(--muted);margin:0 0 20px;font-size:13px">
-        Пошаговые инструкции по работе с системой.
-      </p>
-      ${articles.map(accordion).join('')}
+      <div class="toolbar" style="margin-bottom:16px">
+        <input id="help_search" placeholder="🔍 Поиск по заголовку и содержимому..." style="flex:1;max-width:500px">
+        <span id="help_search_stat" style="color:var(--muted);font-size:12px"></span>
+      </div>
+      <div id="help_articles">
+        ${articles.map(accordion).join('')}
+      </div>
       <p style="color:var(--muted);font-size:12px;margin-top:24px;text-align:center">
         Статей: ${articles.length}
       </p>
     </div>
   `;
+
+    // Поиск по Help
+  const searchInput = $('#help_search');
+  const searchStat = $('#help_search_stat');
+  if (searchInput) {
+    searchInput.oninput = debounce(() => {
+      const q = searchInput.value.toLowerCase().trim();
+      const details = document.querySelectorAll('#help_articles details');
+      let visible = 0;
+      details.forEach(el => {
+        const text = el.textContent.toLowerCase();
+        const match = !q || text.includes(q);
+        el.style.display = match ? '' : 'none';
+        if (match) {
+          visible++;
+          if (q) el.open = true; // Раскрываем найденные
+        }
+      });
+      searchStat.textContent = q ? `Найдено: ${visible}` : '';
+    }, 200);
+  }
 
   if (articles[0]) {
     const first = document.querySelector('#content details');
