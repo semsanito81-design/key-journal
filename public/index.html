@@ -1212,9 +1212,17 @@ async function saveCarrier(){
     returnMark:   $('#m_returnMark')?.value || null,
     signCert:     $('#m_signCert')?.value.trim(),
     signCarrier:  $('#m_signCarrier')?.value.trim(),
-    twoFactor:    $('#m_twoFactor')?.checked,
-    signature_data: window.getSignature ? window.getSignature() : null
+    twoFactor:    $('#m_twoFactor')?.checked
   };
+
+  // Подпись шлём ТОЛЬКО если нарисована новая (или это создание с подписью)
+  const newSig = window.getSignature ? window.getSignature() : null;
+  const oldSig = editCarrierId
+    ? (journalData.find(r => r.id === editCarrierId)?.signatureData || null)
+    : null;
+  if (newSig && newSig !== oldSig) {
+    rec.signature_data = newSig;
+  }
   if(!rec.employee){ toast('Укажите ФИО','error'); return; }
   try{
     if(editCarrierId) await API.updCarrier(editCarrierId, rec);
@@ -2708,7 +2716,7 @@ window.loadAssetsTable = async () => {
     const searchLower = q.toLowerCase().trim();
     if (searchLower) {
       assetsList = raw.filter(a => {
-        const text = `${a.model} ${a.inv_number} ${a.serial_number} ${a.arm_name} ${a.location}`.toLowerCase();
+        const text = `${a.model || ''} ${a.inv_number || ''} ${a.serial_number || ''} ${a.arm_name || ''} ${a.location || ''} ${a.employee_name || ''}`.toLowerCase();
         return text.includes(searchLower);
       });
     } else {
@@ -3015,10 +3023,10 @@ async function openAssetModal(item, types) {
       model: $('#m_model').value.trim(),
       inv_number: $('#m_inv').value.trim() || null,
       serial_number: $('#m_serial').value.trim() || null,
-      arm_name: $('#m_arm').value.trim() || null,
-      location: $('#m_loc').value.trim() || null,
+      arm_name: $('#m_arm').value.trim(),
+      location: $('#m_loc').value.trim(),
       status: $('#m_status').value,
-      note: $('#m_note').value.trim() || null,
+      note: $('#m_note').value.trim(),
       employee_id: employeeId
     };
     

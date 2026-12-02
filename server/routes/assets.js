@@ -108,13 +108,13 @@ export default async function(app){
           type_code = COALESCE($3, type_code),
           model = COALESCE($4, model),
           status = COALESCE($5, status),
-          arm_name = COALESCE($6, arm_name),
+          arm_name = CASE WHEN $6::text IS NULL THEN arm_name ELSE NULLIF($6, '') END,
           employee_id = COALESCE($7, employee_id),
-          location = COALESCE($8, location),
-          note = COALESCE($9, note),
+          location = CASE WHEN $8::text IS NULL THEN location ELSE NULLIF($8, '') END,
+          note = CASE WHEN $9::text IS NULL THEN note ELSE NULLIF($9, '') END,
           updated_at = now()
         WHERE id = $10 RETURNING *`,
-        [toNull(b.inv_number), toNull(b.serial_number), b.type_code, b.model, b.status, toNull(b.arm_name), b.employee_id || null, toNull(b.location), toNull(b.note), req.params.id]));
+        [toNull(b.inv_number), toNull(b.serial_number), b.type_code, b.model, b.status, b.arm_name ?? null, b.employee_id || null, b.location ?? null, b.note ?? null, req.params.id]));
     } catch (e) {
       if (e.code === '23505') {
         return reply.code(409).send({

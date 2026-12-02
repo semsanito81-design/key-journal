@@ -9,18 +9,7 @@ export default async function(app){
   app.get('/', async (req)=>{
     const { q:search='', status='', carrier='', with:withParam='' } = req.query;
     const cond=[], params=[];
-   /* if(search){ 
-      // Если база не понимает LOWER(), используем ILIKE, который работает на уровне самого Postgres
-      // Передаем запрос как есть (в нижнем регистре)
-      params.push(`%${search.trim()}%`);
-      cond.push(`(
-        employee ILIKE $${params.length} OR 
-        position ILIKE $${params.length} OR 
-        department ILIKE $${params.length} OR 
-        carrier_serial ILIKE $${params.length} OR 
-        carrier_type ILIKE $${params.length}
-      )`); 
-    }*/
+
     if(carrier){ params.push(carrier); cond.push(`carrier_type=$${params.length}`); }
     const where = cond.length?'WHERE '+cond.join(' AND '):'';
     const { rows } = await q(
@@ -110,7 +99,7 @@ export default async function(app){
         issue_date=$1, carrier_type=$2, carrier_serial=$3, employee=$4,
         position=$5, department=$6, cert_type=$7, cert_start=$8, cert_serial=$9,
         return_mark=$10, status=$11, sign_cert=$12, sign_carrier=$13,
-        two_factor=$14, signature_data=$16, updated=now()
+        two_factor=$14, signature_data=COALESCE($16, signature_data), updated=now()
       WHERE id=$15 RETURNING *`,
       [b.issueDate||null,b.carrierType,b.carrierSerial,b.employee,b.position,
        b.department,b.certType,b.certStart||null,b.certSerial,b.returnMark||null,
