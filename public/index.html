@@ -347,11 +347,11 @@ details[open] > summary::before { transform: rotate(90deg); }
       <a href="#dashboard" data-view="dashboard">📊 Дашборд</a>
       <a href="#journal" data-view="journal">📋 Журнал</a>
       <a href="#assets" data-view="assets">🖥️ Оборудование</a>      
-      <a href="#employees" data-view="employees">👤 Сотрудники</a>
+      <!--<a href="#employees" data-view="employees">👤 Сотрудники</a>-->
       <a href="#calendar" data-view="calendar">📅 Календарь</a>
-      <a href="#types" data-view="types" data-role="admin">🏷 Типы сертификатов</a>
-      <a href="#users" data-view="users" data-role="admin">👥 Пользователи</a>
-      <a href="#audit" data-view="audit" data-role="admin,auditor">📜 Аудит-лог</a>
+      <!--<a href="#types" data-view="types" data-role="admin">🏷 Типы сертификатов</a>-->
+      <!--<a href="#users" data-view="users" data-role="admin">👥 Пользователи</a>-->
+      <!--<a href="#audit" data-view="audit" data-role="admin,auditor">📜 Аудит-лог</a> -->
       <div class="nav-sep"></div>
       <a href="#admin" data-view="admin" data-role="admin">⚙ Администрирование</a>
       <a href="#help" data-view="help">📖 Помощь</a>
@@ -469,6 +469,15 @@ const API = {
   delHelp:(id)=>API.req('DELETE','/api/help/'+id),
 
   helpHistory:(id)=>API.req('GET','/api/help/'+id+'/history'),
+
+  addAssetType:(t)=>API.req('POST','/api/asset-types',t),
+  updAssetType:(code,t)=>API.req('PATCH','/api/asset-types/'+code,t),
+  delAssetType:(code)=>API.req('DELETE','/api/asset-types/'+code),
+
+  vacationKinds:(all=false)=>API.req('GET','/api/vacation-kinds' + (all ? '?all=1' : '')),
+  addVacationKind:(k)=>API.req('POST','/api/vacation-kinds',k),
+  updVacationKind:(code,k)=>API.req('PATCH','/api/vacation-kinds/'+code,k),
+  delVacationKind:(code)=>API.req('DELETE','/api/vacation-kinds/'+code),
 };
 
 /* ============================================================
@@ -591,13 +600,13 @@ async function route(){
   const h = location.hash.replace('#','') || 'journal';
   const allowed = {
     dashboard:()=>true, journal:()=>true, assets:()=>true, employees:()=>true, calendar:()=>true, help:()=>true, profile:()=>true,
-    types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin'),'admin-help':()=>can('admin')
+    types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin'),'admin-help':()=>can('admin'),'admin-asset-types':()=>can('admin'),'admin-vacation-kinds':()=>can('admin')
   };
   if(!allowed[h] || !allowed[h]()){ location.hash='journal'; return; }
   currentView = h;
   $$('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===h));
   const titles = {dashboard:'Дашборд',journal:'Журнал',assets:'Оборудование',employees:'Сотрудники',types:'Типы сертификатов',
-                  users:'Пользователи',audit:'Аудит-лог', help:'Помощь', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования', 'admin-help':'Управление статьями Help'};
+                  users:'Пользователи',audit:'Аудит-лог', help:'Помощь', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования', 'admin-help':'Управление статьями Help', 'admin-asset-types':'Типы оборудования', 'admin-vacation-kinds':'Виды отпусков'};
   $('#viewTitle').textContent = titles[h]||'';
   await renderTopbarActions();
   try{
@@ -614,6 +623,8 @@ async function route(){
     if(h==='profile')   await renderProfile();
     if(h==='admin')     await renderAdmin();           // <-- НОВОЕ
     if(h==='admin-statuses') await renderAdminStatuses(); // <-- НОВОЕ
+    if(h==='admin-asset-types') await renderAdminAssetTypes();
+    if(h==='admin-vacation-kinds') await renderAdminVacationKinds();
     
   }catch(ex){
     if(ex.message!=='Не авторизован') toast(ex.message,'error');
@@ -2383,6 +2394,9 @@ async function openVacationModal(vac){
     const d1 = new Date(vac.date_from), d2 = new Date(vac.date_to);
     initialDays = Math.round((d2 - d1) / 86400000) + 1;
   }
+  
+  let kinds = [];
+  try { kinds = await API.vacationKinds(); } catch(e) {}
 
   $('#modalTitle').textContent = isEdit ? 'Редактировать отпуск' : 'Новый отпуск';
   $('#modalBody').innerHTML = `
@@ -2404,11 +2418,7 @@ async function openVacationModal(vac){
       </label>
       <label>Вид
         <select id="v_kind">
-          <option value="annual" ${vac?.kind==='annual'?'selected':''}>Ежегодный оплачиваемый</option>
-          <option value="unpaid" ${vac?.kind==='unpaid'?'selected':''}>Без сохранения зарплаты</option>
-          <option value="sick" ${vac?.kind==='sick'?'selected':''}>Больничный</option>
-          <option value="study" ${vac?.kind==='study'?'selected':''}>Учебный</option>
-          <option value="other" ${vac?.kind==='other'?'selected':''}>Другое</option>
+          ${kinds.map(k => `<option value="${k.code}" ${vac?.kind===k.code?'selected':''}>${esc(k.name)}</option>`).join('')}
         </select>
       </label>
       <label class="full">Примечание<textarea id="v_note">${esc(vac?.note||'')}</textarea></label>
@@ -2541,10 +2551,16 @@ async function renderAdmin(){
         <div style="font-size:18px;font-weight:600;margin-top:4px">🏷 Типы сертификатов</div>
         <div class="sub">2FA, ЦОД, Оператор, Админ…</div>
       </div>
-      <div class="card" style="cursor:pointer" onclick="location.hash='#admin-help'">
+      <div class="card" style="cursor:pointer" onclick="location.hash='#admin-asset-types'">
         <div class="label">Справочники</div>
-        <div style="font-size:18px;font-weight:600;margin-top:4px">📖 Статьи Help</div>
-        <div class="sub">Редактирование инструкций</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">🖥 Типы оборудования</div>
+        <div class="sub">Монитор, МФУ, Принтер…</div>
+      </div>
+      <div class="card" style="cursor:pointer" onclick="location.hash='#admin-vacation-kinds'">
+        <div class="label">Справочники</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">📅 Виды отпусков</div>
+        <div class="sub">Ежегодный, больничный…</div>
+      </div>      
       </div>
       <div class="card" style="cursor:pointer" onclick="location.hash='#users'">
         <div class="label">Доступ</div>
@@ -2668,6 +2684,193 @@ function openStatusModal(st){
   };
   $('#backdrop').classList.add('open');
 }
+
+let editVacationKindCode = null;
+function openVacationKindModal(k){
+  editVacationKindCode = k ? k.code : null;
+  $('#modalTitle').textContent = k ? 'Редактировать вид отпуска' : 'Новый вид отпуска';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Код (латиница, напр. <code>annual</code>)
+        <input id="vk_code" value="${esc(k?.code || '')}" ${k ? 'disabled' : ''} placeholder="например, annual">
+      </label>
+      <label>Название
+        <input id="vk_name" value="${esc(k?.name || '')}" placeholder="например, Ежегодный оплачиваемый">
+      </label>
+      <label>Цвет
+        <input id="vk_color" type="color" value="${k?.color || '#64748b'}" style="height:40px">
+      </label>
+      <label>Порядок
+        <input id="vk_sort" type="number" value="${k?.sort_order ?? 10}">
+      </label>
+      ${k ? `
+        <label class="check full">
+          <input type="checkbox" id="vk_active" ${k.is_active ? 'checked' : ''}> Активен
+        </label>
+      ` : ''}
+    </div>
+  `;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="vk_cancel">Отмена</button>
+    <button class="btn primary" id="vk_save">Сохранить</button>
+  `;
+  $('#vk_cancel').onclick = closeModal;
+  $('#vk_save').onclick = async () => {
+    const rec = {
+      code: $('#vk_code').value.trim(),
+      name: $('#vk_name').value.trim(),
+      color: $('#vk_color').value,
+      sort_order: +$('#vk_sort').value,
+      is_active: $('#vk_active')?.checked,
+    };
+    if (!rec.code || !rec.name) { toast('Укажите код и название','error'); return; }
+    try {
+      if (editVacationKindCode) await API.updVacationKind(editVacationKindCode, rec);
+      else await API.addVacationKind(rec);
+      closeModal(); await renderAdminVacationKinds(); toast('Сохранено','ok');
+    } catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+
+async function renderAdminVacationKinds(){
+  let list;
+  try { list = await API.vacationKinds(true); } catch(ex){ toast(ex.message,'error'); return; }
+  
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <button class="btn" onclick="location.hash='#admin'">← Назад</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="vkAdd">➕ Добавить вид</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Код</th><th>Название</th><th>Цвет</th><th>Порядок</th><th>Активен</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map(k => `
+            <tr>
+              <td><code>${esc(k.code)}</code></td>
+              <td>
+                <span class="badge" style="background:${k.color}20;color:${k.color};border:1px solid ${k.color}40">
+                  ${esc(k.name)}
+                </span>
+              </td>
+              <td>
+                <span style="display:inline-block;width:20px;height:20px;background:${k.color};border-radius:4px;vertical-align:middle"></span>
+                <code>${k.color}</code>
+              </td>
+              <td class="num">${k.sort_order}</td>
+              <td>${k.is_active ? '✅' : '⛔'}</td>
+              <td>
+                <button class="btn sm" data-act="edit" data-id="${k.code}">✏️</button>
+                <button class="btn sm danger" data-act="del" data-id="${k.code}">🗑</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  $('#vkAdd').onclick = () => openVacationKindModal(null);
+
+  $('#content').onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const code = btn.dataset.id;
+    const k = list.find(x => x.code === code);
+    if (!k) return;
+    if (btn.dataset.act === 'edit') openVacationKindModal(k);
+    if (btn.dataset.act === 'del') {
+      if (!confirm(`Удалить вид «${k.name}»?`)) return;
+      try { await API.delVacationKind(code); await renderAdminVacationKinds(); toast('Удалено','ok'); }
+      catch(ex){ toast(ex.message,'error'); }
+    }
+  };
+}
+
+// ===== Типы оборудования =====
+async function renderAdminAssetTypes(){
+  let list;
+  try { list = await API.assetTypes(); } catch(ex){ toast(ex.message,'error'); return; }
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <button class="btn" onclick="location.hash='#admin'">← Назад</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="atAdd">➕ Добавить тип</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Код</th><th>Название</th><th></th></tr></thead>
+        <tbody>
+          ${list.map(t => `
+            <tr>
+              <td><code>${esc(t.code)}</code></td>
+              <td>${esc(t.name)}</td>
+              <td>
+                <button class="btn sm" data-act="edit" data-id="${t.code}">✏️</button>
+                <button class="btn sm danger" data-act="del" data-id="${t.code}">🗑</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+  $('#atAdd').onclick = () => openAssetTypeModal(null);
+  $('#content').onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const code = btn.dataset.id;
+    const t = list.find(x => x.code === code);
+    if (!t) return;
+    if (btn.dataset.act === 'edit') openAssetTypeModal(t);
+    if (btn.dataset.act === 'del') {
+      if (!confirm(`Удалить тип «${t.name}»?`)) return;
+      try { await API.delAssetType(code); await renderAdminAssetTypes(); toast('Удалено','ok'); }
+      catch(ex){ toast(ex.message,'error'); }
+    }
+  };
+}
+
+let editAssetTypeCode = null;
+function openAssetTypeModal(t){
+  editAssetTypeCode = t ? t.code : null;
+  $('#modalTitle').textContent = t ? 'Редактировать тип' : 'Новый тип оборудования';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label>Код (латиница, напр. <code>MON</code>)
+        <input id="at_code" value="${esc(t?.code||'')}" ${t?'disabled':''} placeholder="например, MON">
+      </label>
+      <label>Название
+        <input id="at_name" value="${esc(t?.name||'')}" placeholder="например, Монитор">
+      </label>
+    </div>
+  `;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="at_cancel">Отмена</button>
+    <button class="btn primary" id="at_save">Сохранить</button>
+  `;
+  $('#at_cancel').onclick = closeModal;
+  $('#at_save').onclick = async () => {
+    const rec = {
+      code: $('#at_code').value.trim(),
+      name: $('#at_name').value.trim(),
+    };
+    if (!rec.code || !rec.name) { toast('Укажите код и название','error'); return; }
+    try {
+      if (editAssetTypeCode) await API.updAssetType(editAssetTypeCode, rec);
+      else await API.addAssetType(rec);
+      closeModal(); await renderAdminAssetTypes(); toast('Сохранено','ok');
+    } catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
+}
+// ===== /Типы оборудования =====
 
 let editTypeCode = null;
 function openTypeModal(t){
