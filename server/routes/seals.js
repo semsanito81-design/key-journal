@@ -32,12 +32,14 @@ export default async function(app) {
         a.type_code AS asset_type,
         s.status AS seal_status, s.prev_seal_id, s.installed_at, s.removed_at,
         r.name AS reason_name,
-        u.full_name AS created_by_name
+        u.full_name AS created_by_name,
+        prev.pu_number AS prev_pu_number
       FROM seal_operations o
       JOIN assets a ON a.id = o.asset_id
       JOIN seals s ON s.id = o.seal_id
+      LEFT JOIN seals prev ON prev.id = s.prev_seal_id
       LEFT JOIN seal_reasons r ON r.id = o.reason_id
-      LEFT JOIN users u ON u.id = o.created_by
+      LEFT JOIN users u ON u.id = o.created_by      
       ${where}
       ORDER BY o.ppp DESC NULLS LAST, o.action_date DESC, o.created_at DESC
     `, params);

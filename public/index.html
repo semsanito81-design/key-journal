@@ -645,6 +645,7 @@ async function route(){
 }
 
 let sealsList = [];
+let sealsOpenAssets = new Set();
 
 async function renderSeals(){
   let list;
@@ -654,6 +655,86 @@ async function renderSeals(){
   sealsList = list;
 
   const actionLabels = { seal: 'Опломбирование', unseal: 'Снятие', replace: 'Замена' };
+  const sealStatusLabels = { active: 'активна', broken: 'сорвана', replaced: 'заменена', removed: 'снята' };
+  const sealStatusCls = { active: 'active', broken: 'expired', replaced: 'reserved', removed: 'returned' };
+
+  const draw = () => {
+    const q = ($('#seals_q')?.value || '').toLowerCase().trim();
+    const act = $('#seals_action')?.value || '';
+
+    let rows = sealsList;
+    if (act) rows = rows.filter(r => r.action === act);
+    if (q) rows = rows.filter(r => {
+      const text = `${r.employee_name||''} ${r.pu_number||''} ${r.asset_model||''} ${r.asset_serial||''} ${r.location||''} ${r.reason_name||''} ${r.reason_text||''}`.toLowerCase();
+      return text.includes(q);
+    });
+
+    // Группируем по asset_id
+    const groups = {};
+    for (const r of rows) {
+      const key = r.asset_id;
+      if (!groups[key]) groups[key] = {
+        asset_id: key,
+        model: r.asset_model || '—',
+        serial: r.asset_serial || '',
+        arm: r.asset_arm || '',
+        location: r.asset_location || '',
+        ops: [],
+      };
+      groups[key].ops.push(r);
+    }
+
+    const tb = $('#seals_tbody');
+    if (!Object.keys(groups).length) {
+      tb.innerHTML = `<tr><td colspan="8" class="empty">Записей нет</td></tr>`;
+      return;
+    }
+
+    let html = '';
+    for (const g of Object.values(groups)) {
+      const isOpen = sealsOpenAssets.has(g.asset_id) || (q && Object.keys(groups).length === 1);
+      const arrow = isOpen ? '▼' : '▶';
+      const title = `${esc(g.model)}${g.serial ? ' · S/N ' + esc(g.serial) : ''}${g.arm ? ' · ' + esc(g.arm) : ''}${g.location ? ' · ' + esc(g.location) : ''}`;
+
+      html += `<tr style="background:#f8fafc;border-top:2px solid var(--line);cursor:pointer" onclick="event.stopPropagation(); toggleSealAsset('${g.asset_id}')">
+        <td colspan="8" style="padding:10px 12px">
+          <b>${arrow} 🖥 ${title}</b>
+          <span style="color:var(--muted);font-size:12px;margin-left:8px">операций: ${g.ops.length}</span>
+        </td>
+      </tr>`;
+
+      if (isOpen) {
+        for (const r of g.ops) {
+          const badgeCls = r.action === 'seal' ? 'active' : r.action === 'unseal' ? 'expired' : 'reserved';
+          const actLabel = actionLabels[r.action] || r.action;
+          const stLabel = sealStatusLabels[r.seal_status] || r.seal_status || '';
+          const stCls = sealStatusCls[r.seal_status] || 'active';
+          const prev = r.prev_pu_number ? `<br><small style="color:var(--muted)">prev: ${esc(r.prev_pu_number)}</small>` : '';
+
+          html += `<tr>
+            <td class="num">${r.ppp ?? ''}</td>
+            <td><b>${esc(r.employee_name || '')}</b></td>
+            <td><span class="badge ${badgeCls}">${esc(actLabel)}</span></td>
+            <td>${fmtDate(r.action_date)}</td>
+            <td class="num"><b>${esc(r.pu_number || '')}</b>${prev}</td>
+            <td>${esc(r.location || '—')}</td>
+            <td class="wrap-text" style="white-space:normal;max-width:260px">${esc(r.reason_text || r.reason_name || '—')}</td>
+            <td style="text-align:right">
+              <span class="badge ${stCls}" style="margin-right:4px">${esc(stLabel)}</span>
+              ${can('admin,operator') ? `
+                <div style="display:inline-flex;gap:4px">
+                  <button class="btn sm" data-act="edit" data-id="${r.id}" title="Редактировать">✏️</button>
+                  <button class="btn sm" data-act="print" data-id="${r.id}" title="Печать акта">🖨</button>
+                  ${can('admin') ? `<button class="btn sm danger" data-act="del" data-id="${r.id}" title="Удалить">🗑</button>` : ''}
+                </div>` : ''}
+            </td>
+          </tr>`;
+        }
+      }
+    }
+    tb.innerHTML = html;
+    $('#seals_stat').textContent = `Активов: ${Object.keys(groups).length} · Операций: ${rows.length}`;
+  };
 
   $('#content').innerHTML = `
     <div class="toolbar">
@@ -679,55 +760,13 @@ async function renderSeals(){
             <th>№ ПУ</th>
             <th>Шкаф/АС с указанием места</th>
             <th>Обоснование</th>
-            <th style="width:120px"></th>
+            <th style="width:180px"></th>
           </tr>
         </thead>
         <tbody id="seals_tbody"></tbody>
       </table>
     </div>
   `;
-
-  const draw = () => {
-    const q = ($('#seals_q')?.value || '').toLowerCase().trim();
-    const act = $('#seals_action')?.value || '';
-    let rows = sealsList;
-    if (act) rows = rows.filter(r => r.action === act);
-    if (q) rows = rows.filter(r => {
-      const text = `${r.employee_name||''} ${r.pu_number||''} ${r.asset_model||''} ${r.asset_serial||''} ${r.location||''} ${r.reason_name||''} ${r.reason_text||''}`.toLowerCase();
-      return text.includes(q);
-    });
-
-    const tb = $('#seals_tbody');
-    if (!rows.length) {
-      tb.innerHTML = `<tr><td colspan="8" class="empty">Записей нет</td></tr>`;
-    } else {
-      tb.innerHTML = rows.map(r => {
-        const badgeCls = r.action === 'seal' ? 'active' : r.action === 'unseal' ? 'expired' : 'reserved';
-        const actLabel = actionLabels[r.action] || r.action;
-        return `<tr>
-          <td class="num">${r.ppp ?? ''}</td>
-          <td><b>${esc(r.employee_name || '')}</b></td>
-          <td><span class="badge ${badgeCls}">${esc(actLabel)}</span></td>
-          <td>${fmtDate(r.action_date)}</td>
-          <td class="num"><b>${esc(r.pu_number || '')}</b></td>
-          <td>
-            ${esc(r.location || '—')}
-            ${r.asset_model ? `<br><small style="color:var(--muted)">${esc(r.asset_model)}${r.asset_serial ? ' · ' + esc(r.asset_serial) : ''}${r.asset_arm ? ' · ' + esc(r.asset_arm) : ''}</small>` : ''}
-          </td>
-          <td class="wrap-text" style="white-space:normal;max-width:260px">${esc(r.reason_text || r.reason_name || '—')}</td>
-          <td style="text-align:right">
-            ${can('admin,operator') ? `
-              <div style="display:flex;gap:4px;justify-content:flex-end">
-                <button class="btn sm" data-act="edit" data-id="${r.id}" title="Редактировать">✏️</button>
-                <button class="btn sm" data-act="print" data-id="${r.id}" title="Печать акта">🖨</button>
-                ${can('admin') ? `<button class="btn sm danger" data-act="del" data-id="${r.id}" title="Удалить">🗑</button>` : ''}
-              </div>` : ''}
-          </td>
-        </tr>`;
-      }).join('');
-    }
-    $('#seals_stat').textContent = `Записей: ${rows.length}`;
-  };
 
   $('#seals_q').oninput = debounce(draw, 200);
   $('#seals_action').onchange = draw;
@@ -749,6 +788,12 @@ async function renderSeals(){
 
   draw();
 }
+
+window.toggleSealAsset = function(assetId){
+  if (sealsOpenAssets.has(assetId)) sealsOpenAssets.delete(assetId);
+  else sealsOpenAssets.add(assetId);
+  renderSeals();
+};
 
 async function renderAdminHelp(){
   let articles = [];
