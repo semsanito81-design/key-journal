@@ -346,7 +346,8 @@ details[open] > summary::before { transform: rotate(90deg); }
     <nav class="nav">
       <a href="#dashboard" data-view="dashboard">📊 Дашборд</a>
       <a href="#journal" data-view="journal">📋 Журнал</a>
-      <a href="#assets" data-view="assets">🖥️ Оборудование</a>      
+      <a href="#assets" data-view="assets">🖥️ Оборудование</a>
+      <a href="#seals" data-view="seals">🔒 Опломбирование</a>      
       <!--<a href="#employees" data-view="employees">👤 Сотрудники</a>-->
       <a href="#calendar" data-view="calendar">📅 Календарь</a>
       <!--<a href="#types" data-view="types" data-role="admin">🏷 Типы сертификатов</a>-->
@@ -478,6 +479,17 @@ const API = {
   addVacationKind:(k)=>API.req('POST','/api/vacation-kinds',k),
   updVacationKind:(code,k)=>API.req('PATCH','/api/vacation-kinds/'+code,k),
   delVacationKind:(code)=>API.req('DELETE','/api/vacation-kinds/'+code),
+
+  sealReasons:(all=false)=>API.req('GET','/api/seal-reasons' + (all ? '?all=1' : '')),
+  addSealReason:(r)=>API.req('POST','/api/seal-reasons',r),
+  updSealReason:(id,r)=>API.req('PATCH','/api/seal-reasons/'+id,r),
+  delSealReason:(id)=>API.req('DELETE','/api/seal-reasons/'+id),
+
+  seals:(f={})=>API.req('GET','/api/seals?'+new URLSearchParams(
+    Object.fromEntries(Object.entries(f).filter(([,v])=>v!=null && v!=='')))),
+  addSeal:(s)=>API.req('POST','/api/seals',s),
+  updSeal:(id,s)=>API.req('PATCH','/api/seals/'+id,s),
+  delSeal:(id)=>API.req('DELETE','/api/seals/'+id),
 };
 
 /* ============================================================
@@ -599,13 +611,13 @@ function bootApp(){
 async function route(){
   const h = location.hash.replace('#','') || 'journal';
   const allowed = {
-    dashboard:()=>true, journal:()=>true, assets:()=>true, employees:()=>true, calendar:()=>true, help:()=>true, profile:()=>true,
+    dashboard:()=>true, journal:()=>true, assets:()=>true, employees:()=>true, calendar:()=>true, help:()=>true, profile:()=>true,seals:()=>true,
     types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin'),'admin-help':()=>can('admin'),'admin-asset-types':()=>can('admin'),'admin-vacation-kinds':()=>can('admin')
   };
   if(!allowed[h] || !allowed[h]()){ location.hash='journal'; return; }
   currentView = h;
   $$('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===h));
-  const titles = {dashboard:'Дашборд',journal:'Журнал',assets:'Оборудование',employees:'Сотрудники',types:'Типы сертификатов',
+  const titles = {dashboard:'Дашборд',journal:'Журнал',assets:'Оборудование',employees:'Сотрудники',types:'Типы сертификатов',seals:'Опломбирование',
                   users:'Пользователи',audit:'Аудит-лог', help:'Помощь', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования', 'admin-help':'Управление статьями Help', 'admin-asset-types':'Типы оборудования', 'admin-vacation-kinds':'Виды отпусков'};
   $('#viewTitle').textContent = titles[h]||'';
   await renderTopbarActions();
@@ -625,10 +637,117 @@ async function route(){
     if(h==='admin-statuses') await renderAdminStatuses(); // <-- НОВОЕ
     if(h==='admin-asset-types') await renderAdminAssetTypes();
     if(h==='admin-vacation-kinds') await renderAdminVacationKinds();
+    if(h==='seals') await renderSeals();
     
   }catch(ex){
     if(ex.message!=='Не авторизован') toast(ex.message,'error');
   }
+}
+
+let sealsList = [];
+
+async function renderSeals(){
+  let list;
+  try {
+    list = await API.seals();
+  } catch(ex){ toast(ex.message,'error'); return; }
+  sealsList = list;
+
+  const actionLabels = { seal: 'Опломбирование', unseal: 'Снятие', replace: 'Замена' };
+
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <input id="seals_q" placeholder="Поиск: ФИО, № ПУ, модель, серийник…" style="min-width:220px">
+      <select id="seals_action">
+        <option value="">Все мероприятия</option>
+        <option value="seal">Опломбирование</option>
+        <option value="unseal">Снятие</option>
+        <option value="replace">Замена</option>
+      </select>
+      <span class="spacer"></span>
+      ${can('admin,operator') ? `<button class="btn primary" id="sealAdd">➕ Опломбирование</button>` : ''}
+      <span id="seals_stat" style="color:var(--muted);margin-left:10px"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:40px">№ п/п</th>
+            <th>ФИО ответственного за ИБ</th>
+            <th>Мероприятие</th>
+            <th>Дата</th>
+            <th>№ ПУ</th>
+            <th>Шкаф/АС с указанием места</th>
+            <th>Обоснование</th>
+            <th style="width:120px"></th>
+          </tr>
+        </thead>
+        <tbody id="seals_tbody"></tbody>
+      </table>
+    </div>
+  `;
+
+  const draw = () => {
+    const q = ($('#seals_q')?.value || '').toLowerCase().trim();
+    const act = $('#seals_action')?.value || '';
+    let rows = sealsList;
+    if (act) rows = rows.filter(r => r.action === act);
+    if (q) rows = rows.filter(r => {
+      const text = `${r.employee_name||''} ${r.pu_number||''} ${r.asset_model||''} ${r.asset_serial||''} ${r.location||''} ${r.reason_name||''} ${r.reason_text||''}`.toLowerCase();
+      return text.includes(q);
+    });
+
+    const tb = $('#seals_tbody');
+    if (!rows.length) {
+      tb.innerHTML = `<tr><td colspan="8" class="empty">Записей нет</td></tr>`;
+    } else {
+      tb.innerHTML = rows.map(r => {
+        const badgeCls = r.action === 'seal' ? 'active' : r.action === 'unseal' ? 'expired' : 'reserved';
+        const actLabel = actionLabels[r.action] || r.action;
+        return `<tr>
+          <td class="num">${r.ppp ?? ''}</td>
+          <td><b>${esc(r.employee_name || '')}</b></td>
+          <td><span class="badge ${badgeCls}">${esc(actLabel)}</span></td>
+          <td>${fmtDate(r.action_date)}</td>
+          <td class="num"><b>${esc(r.pu_number || '')}</b></td>
+          <td>
+            ${esc(r.location || '—')}
+            ${r.asset_model ? `<br><small style="color:var(--muted)">${esc(r.asset_model)}${r.asset_serial ? ' · ' + esc(r.asset_serial) : ''}${r.asset_arm ? ' · ' + esc(r.asset_arm) : ''}</small>` : ''}
+          </td>
+          <td class="wrap-text" style="white-space:normal;max-width:260px">${esc(r.reason_text || r.reason_name || '—')}</td>
+          <td style="text-align:right">
+            ${can('admin,operator') ? `
+              <div style="display:flex;gap:4px;justify-content:flex-end">
+                <button class="btn sm" data-act="edit" data-id="${r.id}" title="Редактировать">✏️</button>
+                <button class="btn sm" data-act="print" data-id="${r.id}" title="Печать акта">🖨</button>
+                ${can('admin') ? `<button class="btn sm danger" data-act="del" data-id="${r.id}" title="Удалить">🗑</button>` : ''}
+              </div>` : ''}
+          </td>
+        </tr>`;
+      }).join('');
+    }
+    $('#seals_stat').textContent = `Записей: ${rows.length}`;
+  };
+
+  $('#seals_q').oninput = debounce(draw, 200);
+  $('#seals_action').onchange = draw;
+  if ($('#sealAdd')) $('#sealAdd').onclick = () => openSealModal(null);
+
+  $('#seals_tbody').onclick = (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const r = sealsList.find(x => x.id === id);
+    if (!r) return;
+    if (btn.dataset.act === 'edit') openSealModal(r);
+    if (btn.dataset.act === 'print') printSealAct(r);
+    if (btn.dataset.act === 'del') {
+      if (!confirm(`Удалить запись № ${r.ppp} (${r.pu_number})?`)) return;
+      API.delSeal(id).then(() => renderSeals()).catch(ex => toast(ex.message,'error'));
+    }
+  };
+
+  draw();
 }
 
 async function renderAdminHelp(){
@@ -1208,6 +1327,190 @@ async function openCarrierModal(row){
     <button class="btn primary" id="mSave">Сохранить</button>`;
   $('#mCancel').onclick = closeModal;
   $('#mSave').onclick = saveCarrier;
+  $('#backdrop').classList.add('open');
+}
+
+let editSealId = null;
+
+async function openSealModal(row){
+  editSealId = row ? row.id : null;
+  const isEdit = !!row;
+
+  // Загружаем справочники
+  let assets = [], employees = [], reasons = [];
+  try {
+    [assets, employees, reasons] = await Promise.all([
+      API.assets(),
+      API.employees(),
+      API.sealReasons(),
+    ]);
+  } catch(ex){ toast('Ошибка загрузки справочников: ' + ex.message,'error'); return; }
+
+  // Если редактируем — нужен asset_id (он в row)
+  // Для нового — пустой
+  const curAssetId = row?.asset_id || '';
+  const curAsset = assets.find(a => a.id === curAssetId);
+
+  $('#modalTitle').textContent = isEdit
+    ? `Редактировать: № ${row.ppp} (${row.pu_number})`
+    : 'Новое опломбирование';
+
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label class="full">Оборудование (начните вводить модель / серийник / АРМ)
+        <input id="s_asset_search" list="seal_asset_list" value="${esc(curAsset ? `${curAsset.model}${curAsset.serial_number ? ' · ' + curAsset.serial_number : ''}${curAsset.arm_name ? ' · ' + curAsset.arm_name : ''}` : '')}" autocomplete="off" ${isEdit ? 'disabled' : ''} placeholder="например, Aquarius B24F1 или LOC...">
+        <datalist id="seal_asset_list">
+          ${assets.map(a => `<option value="${esc(a.model + (a.serial_number ? ' · ' + a.serial_number : '') + (a.arm_name ? ' · ' + a.arm_name : ''))}" data-id="${a.id}"></option>`).join('')}
+        </datalist>
+      </label>
+
+      <label class="full">ФИО ответственного за ИБ объекта
+        <input id="s_emp_search" list="seal_emp_list" value="${esc(row?.employee_name || '')}" autocomplete="off" placeholder="Начните вводить ФИО...">
+        <datalist id="seal_emp_list">
+          ${employees.map(e => `<option value="${esc(e.full_name)}" data-id="${e.id}"></option>`).join('')}
+        </datalist>
+      </label>
+
+      <label>Мероприятие
+        <select id="s_action" ${isEdit ? 'disabled' : ''}>
+          <option value="seal"    ${row?.action==='seal'?'selected':''}>Опломбирование</option>
+          <option value="unseal"  ${row?.action==='unseal'?'selected':''}>Снятие</option>
+          <option value="replace" ${row?.action==='replace'?'selected':''}>Замена</option>
+        </select>
+      </label>
+
+      <label>Дата
+        <input type="date" id="s_date" value="${row?.action_date ? String(row.action_date).slice(0,10) : todayISO()}" ${isEdit ? 'disabled' : ''}>
+      </label>
+
+      <label>№ ПУ
+        <input id="s_pu" value="${esc(row?.pu_number || '')}" placeholder="например, ПУ-001" ${isEdit ? 'disabled' : ''}>
+      </label>
+
+      <label>Шкаф/АС (место)
+        <input id="s_loc" value="${esc(row?.location || curAsset?.location || '')}" placeholder="например, Шкаф 1, стойка 2">
+      </label>
+
+      <label>Обоснование (из справочника)
+        <select id="s_reason">
+          <option value="">— выберите —</option>
+          ${reasons.map(r => `<option value="${r.id}" ${row?.reason_id===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}
+        </select>
+      </label>
+
+      <label>Обоснование (текст)
+        <input id="s_reason_text" value="${esc(row?.reason_text || '')}" placeholder="если нет в справочнике — впишите здесь">
+      </label>
+
+      <label class="full">Примечание
+        <textarea id="s_note" rows="2">${esc(row?.note || '')}</textarea>
+      </label>
+
+      <div class="full" style="margin-top:10px">
+        <label style="display:block;margin-bottom:4px;font-size:12px;color:var(--muted)">Подпись ответственного (необязательно)</label>
+        <div style="border:1px solid #ccc;border-radius:8px;background:#f8fafc;padding:4px">
+          <canvas id="seal-signature-pad" style="touch-action:none;background:#fff;cursor:crosshair;border-radius:4px;width:100%"></canvas>
+        </div>
+        <button type="button" class="btn sm" id="seal-clear-signature" style="margin-top:8px">Очистить подпись</button>
+      </div>
+    </div>
+  `;
+
+  // Подсказка: при выборе актива автозаполняем location
+  const assetInput = $('#s_asset_search');
+  const locInput = $('#s_loc');
+  assetInput.oninput = () => {
+    const val = assetInput.value;
+    const opt = [...document.querySelectorAll('#seal_asset_list option')].find(o => o.value === val);
+    if (opt) {
+      const a = assets.find(x => x.id === opt.dataset.id);
+      if (a && !locInput.value) locInput.value = a.location || '';
+    }
+  };
+
+  // Подпись
+  let signaturePad = null;
+  setTimeout(() => {
+    const canvas = document.getElementById('seal-signature-pad');
+    if (!canvas) return;
+    const ratio = Math.max(window.devicePixelRatio || 1, 1);
+    canvas.width = canvas.offsetWidth * ratio;
+    canvas.height = 150 * ratio;
+    canvas.getContext('2d').scale(ratio, ratio);
+    canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+    canvas.addEventListener('touchmove',  e => e.preventDefault(), { passive: false });
+
+    signaturePad = new SignaturePad(canvas, {
+      backgroundColor: 'rgba(255,255,255,0)',
+      penColor: 'rgb(29, 78, 216)'
+    });
+
+    if (row?.signature_data) signaturePad.fromDataURL(row.signature_data);
+
+    $('#seal-clear-signature').onclick = (e) => { e.preventDefault(); signaturePad.clear(); };
+  }, 100);
+
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="sealCancel">Отмена</button>
+    <button class="btn primary" id="sealSave">Сохранить</button>
+  `;
+  $('#sealCancel').onclick = closeModal;
+
+  $('#sealSave').onclick = async () => {
+    // Собираем данные
+    const assetVal = assetInput.value.trim();
+    const assetOpt = [...document.querySelectorAll('#seal_asset_list option')].find(o => o.value === assetVal);
+    const assetId = isEdit ? row.asset_id : (assetOpt?.dataset.id || null);
+
+    const empVal = $('#s_emp_search').value.trim();
+    const empOpt = [...document.querySelectorAll('#seal_emp_list option')].find(o => o.value === empVal);
+    const empId = empOpt?.dataset.id || null;
+
+    if (!assetId) { toast('Выберите оборудование из списка','error'); return; }
+    if (!empVal)  { toast('Укажите ФИО ответственного','error'); return; }
+
+    // Подпись: если новая — toDataURL; иначе старая (или null)
+    const sigData = signaturePad && !signaturePad.isEmpty()
+      ? signaturePad.toDataURL('image/png')
+      : (row?.signature_data || null);
+
+    const rec = {
+      employee_id: empId,
+      employee_name: empVal,
+      location: $('#s_loc').value.trim(),
+      reason_id: $('#s_reason').value || null,
+      reason_text: $('#s_reason_text').value.trim(),
+      note: $('#s_note').value.trim(),
+      signature_data: sigData,
+    };
+
+    if (isEdit) {
+      // PATCH — только метаданные (не трогаем asset/action/date/pu)
+      try {
+        await API.updSeal(row.id, rec);
+        closeModal(); toast('Сохранено','ok'); await renderSeals();
+      } catch(ex){ toast(ex.message,'error'); }
+    } else {
+      // POST — создание операции (+ пломбы)
+      rec.asset_id = assetId;
+      rec.action = $('#s_action').value;
+      rec.action_date = $('#s_date').value;
+      rec.pu_number = $('#s_pu').value.trim();
+      if (!rec.action_date) { toast('Укажите дату','error'); return; }
+      if (!rec.pu_number)   { toast('Укажите № ПУ','error'); return; }
+      // Для replace нужен prev_seal_id — берём последнюю активную пломбу актива
+      if (rec.action === 'replace') {
+        const assetSeals = await API.req('GET', `/api/seals/asset/${assetId}/seals`);
+        const active = assetSeals.find(s => s.status === 'active');
+        if (active) rec.prev_seal_id = active.id;
+      }
+      try {
+        await API.addSeal(rec);
+        closeModal(); toast('Создано','ok'); await renderSeals();
+      } catch(ex){ toast(ex.message,'error'); }
+    }
+  };
+
   $('#backdrop').classList.add('open');
 }
 
