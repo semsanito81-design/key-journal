@@ -21,6 +21,8 @@ import assetStatusRoutes from './routes/asset-statuses.js';
 import helpRoutes from './routes/help.js';
 import assetTypeRoutes from './routes/asset-types.js';
 import vacationKindRoutes from './routes/vacation-kinds.js';
+import sealReasonRoutes from './routes/seal-reasons.js';
+import sealRoutes from './routes/seals.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -47,6 +49,8 @@ app.register(assetStatusRoutes, { prefix: '/api/asset-statuses' });
 app.register(helpRoutes, { prefix: '/api/help' });
 app.register(assetTypeRoutes, { prefix: '/api/asset-types' });
 app.register(vacationKindRoutes, { prefix: '/api/vacation-kinds' });
+app.register(sealReasonRoutes, { prefix: '/api/seal-reasons' });
+app.register(sealRoutes, { prefix: '/api/seals' });
 
 app.setErrorHandler((err,req,reply)=>{
   app.log.error(err);
