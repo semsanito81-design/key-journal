@@ -679,13 +679,13 @@ async function route(){
   const h = location.hash.replace('#','') || 'journal';
   const allowed = {
     dashboard:()=>true, journal:()=>true, assets:()=>true, employees:()=>true, calendar:()=>true, help:()=>true, profile:()=>true,seals:()=>true,
-    types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin'),'admin-help':()=>can('admin'),'admin-asset-types':()=>can('admin'),'admin-vacation-kinds':()=>can('admin')
+    types:()=>can('admin'), users:()=>can('admin'), audit:()=>can('admin,auditor'), admin:()=>can('admin'), 'admin-statuses':()=>can('admin'),'admin-help':()=>can('admin'),'admin-asset-types':()=>can('admin'),'admin-vacation-kinds':()=>can('admin'),'admin-seal-reasons':()=>can('admin')
   };
   if(!allowed[h] || !allowed[h]()){ location.hash='journal'; return; }
   currentView = h;
   $$('.nav a').forEach(a=>a.classList.toggle('active',a.dataset.view===h));
   const titles = {dashboard:'Дашборд',journal:'Журнал',assets:'Оборудование',employees:'Сотрудники',types:'Типы сертификатов',seals:'Опломбирование',
-                  users:'Пользователи',audit:'Аудит-лог', help:'Помощь', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования', 'admin-help':'Управление статьями Help', 'admin-asset-types':'Типы оборудования', 'admin-vacation-kinds':'Виды отпусков'};
+                  users:'Пользователи',audit:'Аудит-лог', help:'Помощь', profile:'Профиль',calendar:'Производственный календарь', admin:'Администрирование', 'admin-statuses':'Статусы оборудования', 'admin-help':'Управление статьями Help', 'admin-asset-types':'Типы оборудования', 'admin-vacation-kinds':'Виды отпусков', 'admin-seal-reasons':'Обоснования опломбирования'};
   $('#viewTitle').textContent = titles[h]||'';
   await renderTopbarActions();
   try{
@@ -705,6 +705,7 @@ async function route(){
     if(h==='admin-asset-types') await renderAdminAssetTypes();
     if(h==='admin-vacation-kinds') await renderAdminVacationKinds();
     if(h==='seals') await renderSeals();
+    if(h==='admin-seal-reasons') await renderAdminSealReasons();
     
   }catch(ex){
     if(ex.message!=='Не авторизован') toast(ex.message,'error');
@@ -3027,6 +3028,11 @@ async function renderAdmin(){
         <div style="font-size:18px;font-weight:600;margin-top:4px">📅 Виды отпусков</div>
         <div class="sub">Ежегодный, больничный…</div>
       </div>
+      <div class="card" style="cursor:pointer" onclick="location.hash='#admin-seal-reasons'">
+        <div class="label">Справочники</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">🔒 Обоснования опломбирования</div>
+        <div class="sub">Плановая установка, ремонт, замена…</div>
+      </div>
       <div class="card" style="cursor:pointer" onclick="location.hash='#employees'">
         <div class="label">Справочники</div>
         <div style="font-size:18px;font-weight:600;margin-top:4px">👤 Сотрудники</div>
@@ -3262,6 +3268,89 @@ async function renderAdminVacationKinds(){
       catch(ex){ toast(ex.message,'error'); }
     }
   };
+}
+async function renderAdminSealReasons(){
+  let list;
+  try { list = await API.sealReasons(true); } catch(ex){ toast(ex.message,'error'); return; } 
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <button class="btn" onclick="location.hash='#admin'">← Назад в Администрирование</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="srAdd">➕ Добавить обоснование</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Название</th><th>Порядок</th><th>Активно</th><th></th></tr>
+        </thead>
+        <tbody>
+          ${list.map(r => `
+            <tr>
+              <td><b>${esc(r.name)}</b></td>
+              <td class="num">${r.sort_order}</td>
+              <td>${r.is_active ? '✅' : '⛔'}</td>
+              <td>
+                <button class="btn sm" data-act="edit" data-id="${r.id}">✏️</button>
+                <button class="btn sm danger" data-act="del" data-id="${r.id}">🗑</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;  
+  $('#srAdd').onclick = () => openSealReasonModal(null);  
+  $('#content').onclick = async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const r = list.find(x => x.id === id);
+    if (!r) return;
+    if (btn.dataset.act === 'edit') openSealReasonModal(r);
+    if (btn.dataset.act === 'del') {
+      if (!confirm(`Удалить обоснование «${r.name}»?`)) return;
+      try { await API.delSealReason(id); await renderAdminSealReasons(); toast('Удалено','ok'); }
+      catch(ex){ toast(ex.message,'error'); }
+    }
+  };
+} 
+let editSealReasonId = null;
+function openSealReasonModal(r){
+  editSealReasonId = r ? r.id : null;
+  $('#modalTitle').textContent = r ? 'Редактировать обоснование' : 'Новое обоснование';
+  $('#modalBody').innerHTML = `
+    <div class="form">
+      <label class="full">Название
+        <input id="sr_name" value="${esc(r?.name || '')}" placeholder="например, Плановая установка">
+      </label>
+      <label>Порядок
+        <input id="sr_sort" type="number" value="${r?.sort_order ?? 100}">
+      </label>
+      ${r ? `
+        <label class="check full">
+          <input type="checkbox" id="sr_active" ${r.is_active ? 'checked' : ''}> Активно
+        </label>` : ''}
+    </div>
+  `;
+  $('#modalFooter').innerHTML = `
+    <button class="btn" id="sr_cancel">Отмена</button>
+    <button class="btn primary" id="sr_save">Сохранить</button>
+  `;
+  $('#sr_cancel').onclick = closeModal;
+  $('#sr_save').onclick = async () => {
+    const rec = {
+      name: $('#sr_name').value.trim(),
+      sort_order: +$('#sr_sort').value,
+      is_active: $('#sr_active')?.checked,
+    };
+    if (!rec.name) { toast('Укажите название','error'); return; }
+    try {
+      if (editSealReasonId) await API.updSealReason(editSealReasonId, rec);
+      else await API.addSealReason(rec);
+      closeModal(); await renderAdminSealReasons(); toast('Сохранено','ok');
+    } catch(ex){ toast(ex.message,'error'); }
+  };
+  $('#backdrop').classList.add('open');
 }
 
 // ===== Типы оборудования =====
