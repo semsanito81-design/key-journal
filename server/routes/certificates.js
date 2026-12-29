@@ -1,6 +1,12 @@
 import { authHook, requireRole } from '../auth.js';
 import { q } from '../db.js';
 
+// Сравнивает два объекта по списку полей. null/undefined/'' считаются одинаковыми «пусто».
+const hasChanges = (a, b, fields) => {
+  const norm = (v) => (v === null || v === undefined || v === '' ? null : v);
+  return fields.some(f => norm(a[f]) !== norm(b[f]));
+};
+
 export default async function(app){
   app.addHook('preHandler', authHook);
 
@@ -116,10 +122,15 @@ export default async function(app){
   });
 
   // Изменить сертификат
-  app.patch('/:id', { preHandler: requireRole('admin', 'operator') }, async (req, reply) => {
+    app.patch('/:id', { preHandler: requireRole('admin', 'operator') }, async (req, reply) => {
     const b = req.body || {};
-    
-    // Если пришла новая дата выпуска, пересчитываем дату окончания на основе типа
+
+    // 1. Получаем старые значения (для истории)
+    const { rows: oldRows } = await q('SELECT * FROM certificates WHERE id=$1', [req.params.id]);
+    const oldCert = oldRows[0];
+    if (!oldCert) return reply.code(404).send({ error: 'Not found' });
+
+    // 2. Если пришла новая дата выпуска, пересчитываем дату окончания
     let validTo = null;
     if (b.validFrom) {
       const { rows: t } = await q('SELECT default_valid_years FROM cert_types WHERE code=$1', [b.certType]);
@@ -132,6 +143,7 @@ export default async function(app){
       }
     }
 
+    // 3. Обновляем
     const { rows } = await q(`
       UPDATE certificates SET
         cert_type     = COALESCE($1, cert_type),
@@ -143,8 +155,17 @@ export default async function(app){
         updated       = now()
       WHERE id = $7 RETURNING *`,
       [b.certType, b.serialNumber, b.validFrom, validTo, b.status, b.note, req.params.id]);
-    
-    if(!rows[0]) return reply.code(404).send({error:'Not found'});
+
+    if (!rows[0]) return reply.code(404).send({ error: 'Not found' });
+
+    // 4. Пишем в аудит (история изменений)
+    const changed = hasChanges(oldCert, rows[0], [
+      'cert_type','serial_number','valid_from','valid_to','status','note' ]);
+    if (changed) {
+      await q(`INSERT INTO audit(user_id,user_name,action,entity,entity_id,details)
+               VALUES($1,$2,'cert_update','certificate',$3,$4)`,
+              [req.user.id, req.user.fullName, req.params.id, { old: oldCert, new: rows[0] }]);
+    }
     return rows[0];
   });
 

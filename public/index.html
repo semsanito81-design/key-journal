@@ -348,7 +348,7 @@ details[open] > summary::before { transform: rotate(90deg); }
       <a href="#journal" data-view="journal">📋 Журнал</a>
       <a href="#assets" data-view="assets">🖥️ Оборудование</a>
       <a href="#seals" data-view="seals">🔒 Опломбирование</a>      
-      <!--<a href="#employees" data-view="employees">👤 Сотрудники</a>-->
+      <!-- <a href="#employees" data-view="employees">👤 Сотрудники</a>-->
       <a href="#calendar" data-view="calendar">📅 Календарь</a>
       <!--<a href="#types" data-view="types" data-role="admin">🏷 Типы сертификатов</a>-->
       <!--<a href="#users" data-view="users" data-role="admin">👥 Пользователи</a>-->
@@ -533,6 +533,73 @@ function toast(msg,type=''){
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600);
 }
 function debounce(fn,ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a),ms); }; }
+
+function diffFields(oldObj, newObj, labels = {}) {
+  if (!oldObj || !newObj) return [];
+  const keys = new Set([...Object.keys(oldObj), ...Object.keys(newObj)]);
+  const changes = [];
+  for (const k of keys) {
+    // Пропускаем служебные/технические поля
+    if (['id','created','updated','created_at','updated_at','created_by','signature_data'].includes(k)) continue;
+
+    const a = oldObj[k];
+    const b = newObj[k];
+    // Нормализуем: null/undefined/'' считаем одинаковыми «пусто»
+    const norm = (v) => (v === null || v === undefined || v === '' ? null : v);
+    if (norm(a) === norm(b)) continue;
+
+    const label = labels[k] || k;
+    const fmt = (v) => {
+      if (v === null || v === undefined || v === '') return '—';
+      if (typeof v === 'boolean') return v ? 'да' : 'нет';
+      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return fmtDate(v); // дата
+      return String(v);
+    };
+    changes.push({ field: label, from: fmt(a), to: fmt(b) });
+  }
+  return changes;
+}
+
+function renderHistoryItem(h) {
+  const labels = {
+    // carrier
+    issue_date: 'Дата выдачи', carrier_type: 'Вид носителя', carrier_serial: 'Серийный №',
+    employee: 'ФИО', position: 'Должность', department: 'Подразделение',
+    status: 'Статус', return_mark: 'Дата возврата', two_factor: '2FA',
+    sign_cert: 'Роспись (сертификат)', sign_carrier: 'Роспись (носитель)',
+    // certificate
+    cert_type: 'Тип сертификата', serial_number: 'Серийный №', valid_from: 'Дата выпуска',
+    valid_to: 'Действует до', note: 'Примечание',
+  };
+
+  const actionLabels = {
+    carrier_create: 'Создание', carrier_update: 'Изменение', carrier_delete: 'Удаление',
+    cert_create: 'Создание', cert_update: 'Изменение', cert_delete: 'Удаление',
+  };
+
+  const changed = h.details && h.details.old && h.details.new
+    ? diffFields(h.details.old, h.details.new, labels)
+    : [];
+
+  const sigChanged = h.details?.old && h.details?.new && h.details.old.signature_data !== h.details.new.signature_data;
+
+  return `
+    <div style="padding:6px 0;border-bottom:1px dashed var(--line)">
+      <span style="color:var(--muted)">${new Date(h.ts).toLocaleString('ru-RU')}</span>
+      · <b>${esc(h.user_name || '—')}</b>
+      · ${esc(actionLabels[h.action] || h.action)}
+      ${changed.length ? `
+        <ul style="margin:4px 0 0;padding-left:18px;font-size:12px">
+          ${changed.map(c => `<li><b>${esc(c.field)}:</b> ${esc(c.from)} → ${esc(c.to)}</li>`).join('')}
+        </ul>` : ''}
+      ${sigChanged ? `<div style="font-size:12px;color:var(--muted);margin-top:2px">Подпись: ${h.details.new.signature_data ? 'обновлена' : 'очищена'}</div>` : ''}
+      ${h.details ? `
+        <details style="margin-top:4px">
+          <summary style="cursor:pointer;font-size:11px;color:var(--muted)">сырые данные</summary>
+          <pre style="background:#f8fafc;padding:6px;border-radius:4px;font-size:11px;overflow:auto;margin:4px 0 0">${esc(JSON.stringify(h.details, null, 2))}</pre>
+        </details>` : ''}
+    </div>`;
+}
 
 function normCarrier(r){
   return {
@@ -1274,6 +1341,13 @@ async function openCarrierModal(row){
         </div>
         <button type="button" class="btn sm" id="clear-signature" style="margin-top:8px;">Очистить подпись</button>
       </div>
+      ${editCarrierId ? `
+        <div class="full" style="margin-top:8px">
+          <details id="carrier_history_details">
+            <summary style="cursor:pointer;font-size:12px;color:var(--muted);user-select:none">🕰 История изменений</summary>
+            <div id="carrier_history_body" style="margin-top:8px;font-size:12px;color:var(--muted)">Загрузка…</div>
+          </details>
+        </div>` : ''}
     </div>`;
 
   // --- УМНЫЙ ПОИСК С ПРИВЕДЕНИЕМ К НИЖНЕМУ РЕГИСТРУ ---
@@ -1373,6 +1447,25 @@ async function openCarrierModal(row){
   $('#mCancel').onclick = closeModal;
   $('#mSave').onclick = saveCarrier;
   $('#backdrop').classList.add('open');
+
+    // История изменений носителя
+  const histDetails = $('#carrier_history_details');
+  if (histDetails) {
+    histDetails.ontoggle = async () => {
+      if (!histDetails.open) return;
+      const body = $('#carrier_history_body');
+      if (body.dataset.loaded) return;
+      body.textContent = 'Загрузка…';
+      try {
+        const hist = await API.req('GET', `/api/audit?entity=carrier&entity_id=${editCarrierId}&limit=50`);
+        if (!hist.length) { body.textContent = 'Изменений нет'; }
+        else {
+          body.innerHTML = hist.map(renderHistoryItem).join('');            
+        }
+        body.dataset.loaded = '1';
+      } catch(ex) { body.textContent = 'Ошибка: ' + ex.message; }
+    };
+  }
 }
 
 let editSealId = null;
@@ -1637,6 +1730,13 @@ async function openCertModal(carrierId, cert){
         </select>
       </label>
       <label class="full">Примечание<textarea id="c_note" rows="2">${esc(cert?.note)}</textarea></label>
+      ${editCertId ? `
+        <div class="full" style="margin-top:8px">
+          <details id="cert_history_details">
+            <summary style="cursor:pointer;font-size:12px;color:var(--muted);user-select:none">🕰 История изменений</summary>
+            <div id="cert_history_body" style="margin-top:8px;font-size:12px;color:var(--muted)">Загрузка…</div>
+          </details>
+        </div>` : ''}
     </div>`;
   $('#modalFooter').innerHTML = `
     <button class="btn" id="cCancel">Отмена</button>
@@ -1678,6 +1778,24 @@ async function openCertModal(carrierId, cert){
     }catch(ex){ toast(ex.message,'error'); }
   };
   $('#backdrop').classList.add('open');
+    // История изменений
+  const histDetails = $('#cert_history_details');
+  if (histDetails) {
+    histDetails.ontoggle = async () => {
+      if (!histDetails.open) return;
+      const body = $('#cert_history_body');
+      if (body.dataset.loaded) return;
+      body.textContent = 'Загрузка…';
+      try {
+        const hist = await API.req('GET', `/api/audit?entity=certificate&entity_id=${editCertId}&limit=50`);
+        if (!hist.length) { body.textContent = 'Изменений нет'; }
+        else {
+          body.innerHTML = hist.map(renderHistoryItem).join('');            
+        }
+        body.dataset.loaded = '1';
+      } catch(ex) { body.textContent = 'Ошибка: ' + ex.message; }
+    };
+  }
 }
 
 function closeModal(){ $('#backdrop').classList.remove('open'); editCarrierId=null; editCertId=null; }
@@ -2908,6 +3026,11 @@ async function renderAdmin(){
         <div class="label">Справочники</div>
         <div style="font-size:18px;font-weight:600;margin-top:4px">📅 Виды отпусков</div>
         <div class="sub">Ежегодный, больничный…</div>
+      </div>
+      <div class="card" style="cursor:pointer" onclick="location.hash='#employees'">
+        <div class="label">Справочники</div>
+        <div style="font-size:18px;font-weight:600;margin-top:4px">👤 Сотрудники</div>
+        <div class="sub">ФИО, должность, подразделение</div>
       </div>      
       </div>
       <div class="card" style="cursor:pointer" onclick="location.hash='#users'">
@@ -3782,6 +3905,7 @@ async function renderEmployees(){
   
   $('#content').innerHTML = `
     <div class="toolbar">
+      <button class="btn" onclick="location.hash='#admin'">← Назад в Администрирование</button>
       <input id="emp_q" placeholder="Поиск по ФИО...">
       <span class="spacer"></span>
       <button class="btn primary" id="btnAddEmp">➕ Добавить</button>

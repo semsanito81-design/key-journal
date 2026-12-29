@@ -1,6 +1,12 @@
 import { authHook, requireRole } from '../auth.js';
 import { q, pool } from '../db.js';
 
+// Сравнивает два объекта по списку полей. null/undefined/'' считаются одинаковыми «пусто».
+const hasChanges = (a, b, fields) => {
+  const norm = (v) => (v === null || v === undefined || v === '' ? null : v);
+  return fields.some(f => norm(a[f]) !== norm(b[f]));
+};
+
 export default async function(app){
   // Все роуты требуют авторизации
   app.addHook('preHandler', authHook);
@@ -94,6 +100,9 @@ export default async function(app){
   // --- Обновить ---
   app.patch('/:id', { preHandler: requireRole('admin','operator') }, async (req, reply)=>{
     const b = req.body || {};
+    const { rows: oldRows } = await q('SELECT * FROM carriers WHERE id=$1', [req.params.id]);
+    const oldCarrier = oldRows[0];
+    if (!oldCarrier) return reply.code(404).send({ error: 'Not found' });
     const { rows } = await q(`
       UPDATE carriers SET
         issue_date=$1, carrier_type=$2, carrier_serial=$3, employee=$4,
@@ -106,9 +115,17 @@ export default async function(app){
        b.status||'active',b.signCert,b.signCarrier,!!b.twoFactor,req.params.id,
        b.signature_data || null]); // <-- НОВОЕ ПОЛЕ
     if(!rows[0]) return reply.code(404).send({ error:'Not found' });
-    await q(`INSERT INTO audit(user_id,user_name,action,entity,entity_id,details)
-             VALUES($1,$2,'carrier_update','carrier',$3,$4)`,
-            [req.user.id, req.user.fullName, rows[0].id, b]);
+        // Проверяем, есть ли реальные изменения (сравниваем old и new по значимым полям)
+    const changed = hasChanges(oldCarrier, rows[0], [
+      'issue_date','carrier_type','carrier_serial','employee','position','department',
+      'cert_type','cert_start','cert_serial','return_mark','status',
+      'sign_cert','sign_carrier','two_factor','signature_data'
+    ]);
+    if (changed) {
+      await q(`INSERT INTO audit(user_id,user_name,action,entity,entity_id,details)
+               VALUES($1,$2,'carrier_update','carrier',$3,$4)`,
+              [req.user.id, req.user.fullName, rows[0].id, { old: oldCarrier, new: rows[0] }]);
+    }
     return rows[0];
   });
 
